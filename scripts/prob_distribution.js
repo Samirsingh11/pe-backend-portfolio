@@ -18,3 +18,4 @@
       //               if (Double.isNaN(probability_of_user_with_ds_as_b_to_be_selected)) {
       //                 return 1;}
       //               return (0.99+0.01*Math.random()) * probability_of_user_with_ds_as_b_to_be_selected;
+

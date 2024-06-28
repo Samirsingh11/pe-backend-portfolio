@@ -37,3 +37,4 @@ axs[1, 1].set_title('Robust Scaling')
 
 plt.tight_layout()
 plt.show()
+
