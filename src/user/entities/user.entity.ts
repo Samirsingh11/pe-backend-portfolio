@@ -1,1 +1,171 @@
-export class User {}
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  OneToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { PhoneNumber } from '../../phone_number/entities/phone_number.entity';
+import { PhaseOfLife } from '../../phase_of_life/entities/phase_of_life.entity';
+import { NullNumberOrmHandler } from '../../utils/orm_transformers.util';
+import { location } from '../../location/entities/location.entity';
+
+@Entity('user_master')
+export class User {
+  // id (int) -> 4 bytes
+  @PrimaryGeneratedColumn('increment')
+  id: number;
+
+  // first_ name (VARCHAR(30)) -> 31 bytes
+  @Column({ type: 'varchar', nullable: true, default: null, length: 30 })
+  first_name?: string;
+
+  // last_ name (VARCHAR(30)) -> 31 bytes
+  @Column({ type: 'varchar', nullable: true, default: null, length: 30 })
+  last_name?: string;
+
+  // first_name_change_count (int4) -> 4 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  first_name_change_count?: number;
+
+  // last_name_change_count (int4) -> 4 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  last_name_change_count?: number;
+
+  // Gender (int4)  -> 4 bytes
+  @Column({ nullable: true, default: null, type: 'int4' })
+  gender?: number;
+
+  // gender_change_count -> 4 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  gender_change_count?: number;
+
+  // profile_pic -> varchat(100) -> 100bytes
+  @Column({ nullable: true, default: null, type: 'varchar', length: 100 })
+  profile_pic?: string;
+
+  // dob (init 4) -> 5 bytes
+  @Column({ nullable: true, default: null, type: 'timestamptz' })
+  dob?: Date;
+
+  // dob_count (init 4) -> 5 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  dob_count?: number;
+
+  // num_of_friends (int 4) -> 5 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  num_of_friends?: number;
+
+  // num_of_coins -> 5 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  num_of_coins?: number;
+
+  // number_of_flames -> 5 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  num_of_flames?: number;
+
+  // will_resume_at -> 8 bytes
+  @Column({ nullable: true, default: null, type: 'timestamptz' })
+  next_polls_in?: Date;
+
+  // access_token -> varchar(40)
+  @Column({ nullable: true, default: null, type: 'varchar', length: 40 })
+  access_token?: string;
+
+  // referesh_token -> varchar(40)
+  @Column({ nullable: true, default: null, type: 'varchar', length: 40 })
+  refresh_token?: string;
+
+  // phone_number_id (int4) -> 4 bytes
+  @Column({ type: 'int4', nullable: false, unique: true })
+  phone_number_id?: number;
+
+  @OneToOne(() => PhoneNumber, { nullable: false })
+  @JoinColumn({ name: 'phone_number_id' })
+  phone_number?: PhoneNumber;
+
+  // has_seen_onboarding_screen -> 1 byte
+  @Column({ nullable: true, default: true, type: 'bool' })
+  has_not_seen_onboarding_screen?: boolean;
+
+  // loc_id -> 4 bytes
+  @Column({ nullable: true, default: null, type: 'int4' })
+  loc_id?: number;
+
+  @OneToOne(() => location, { nullable: true })
+  @JoinColumn({ name: 'loc_id' })
+  location: location;
+
+  // is_banned -> 1 byte
+  @Column({ nullable: true, default: null, type: 'bool' })
+  is_banned?: boolean;
+
+  // is_deactivated -> 1 byte
+  @Column({ nullable: true, default: null, type: 'bool' })
+  is_deactivated?: boolean;
+
+  // deactivatation_time -> 8 bytes
+  @Column({ nullable: true, default: null, type: 'timestamptz' })
+  deactivation_time?: Date;
+
+  // pending_payments -> 4 bytes
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+    transformer: new NullNumberOrmHandler(),
+  })
+  pending_payments?: number;
+
+  // curr_pol -> 4 bytes
+
+  @Column({ nullable: false, type: 'int4' })
+  curr_pol_id?: number;
+
+  @OneToOne(() => PhaseOfLife, { nullable: false })
+  @JoinColumn({ name: 'curr_pol_id' })
+  curr_pol?: PhaseOfLife;
+
+  @Column({ nullable: true, default: null, type: 'varchar', length: 10 })
+  app_version?: string;
+
+  // create_datetime -> 8 bytes
+  @CreateDateColumn()
+  creation_datetime?: Date;
+}

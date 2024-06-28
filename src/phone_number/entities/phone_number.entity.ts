@@ -1,0 +1,21 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+
+@Entity()
+export class PhoneNumber {
+  @PrimaryGeneratedColumn('increment')
+  id?: number;
+
+  @Column({ nullable: false, type: 'int4', unique: true })
+  number?: number;
+
+  @Column({ nullable: true, default: null })
+  not_valid?: boolean;
+
+  @CreateDateColumn()
+  creation_datetime?: Date;
+}

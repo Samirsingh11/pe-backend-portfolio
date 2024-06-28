@@ -1,9 +1,19 @@
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { UserService } from './user.service';
 import { UserController } from './user.controller';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { User } from './entities/user.entity';
+import { CacheHelperModule } from '../cache_helper/cache_helper.module';
+import { JwtModule } from '@nestjs/jwt';
+import { Constants } from '../auth/constants/jwt_constants.constant';
 
 @Module({
+  imports: [
+    TypeOrmModule.forFeature([User]),
+    forwardRef(() => CacheHelperModule),
+  ],
   controllers: [UserController],
-  providers: [UserService]
+  providers: [UserService],
+  exports: [UserService],
 })
 export class UserModule {}

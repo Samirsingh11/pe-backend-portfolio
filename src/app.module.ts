@@ -2,18 +2,93 @@ import { Module } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import dbConfiguration from './utils/orm.config';
 import { UserModule } from './user/user.module';
 import { VerificaitonModule } from './verificaiton/verificaiton.module';
 import { PhaseOfLifeModule } from './phase_of_life/phase_of_life.module';
 import { InstitutionModule } from './institution/institution.module';
-import { CacheHelperModule } from './cache-helper/cache-helper.module';
 import { ActivityModule } from './activity/activity.module';
-import { CacheHelperModule } from './cache_helper/cache_helper.module';
 import { ImgHelperModule } from './img_helper/img_helper.module';
+import { PhoneNumberModule } from './phone_number/phone_number.module';
+import { QuestionsModule } from './questions/questions.module';
+import { ContactBookModule } from './contact_book/contact_book.module';
+import { ContactBookDataModule } from './contact_book_data/contact_book_data.module';
+import { CacheHelperModule } from './cache_helper/cache_helper.module';
+import { configService } from './utils/config_service.util';
+import { RedisModule } from '@liaoliaots/nestjs-redis';
+import { APP_GUARD } from '@nestjs/core';
+import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
+import { RolesGuard } from './auth/guards/roles.guard';
+import { LocationModule } from './location/location.module';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { JwtModule } from '@nestjs/jwt';
+import { Constants } from './auth/constants/jwt_constants.constant';
+
+let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
 @Module({
-  imports: [AuthModule, UserModule, VerificaitonModule, PhaseOfLifeModule, InstitutionModule, CacheHelperModule, ActivityModule, ImgHelperModule],
+  imports: [
+    AuthModule,
+    UserModule,
+    VerificaitonModule,
+    PhaseOfLifeModule,
+    InstitutionModule,
+    CacheHelperModule,
+    ActivityModule,
+    ImgHelperModule,
+    PhoneNumberModule,
+    QuestionsModule,
+    ContactBookModule,
+    ContactBookDataModule,
+    JwtModule.register({
+      secret: Constants.jwt_secret,
+      signOptions: { expiresIn: Constants.tokenExpiry },
+    }),
+    RedisModule.forRoot({
+      config: [
+        {
+          host: configService.getValue('REDIS_MASTER_HOST'),
+          port: 6379,
+          password: configService.getValue('REDIS_AUTH_TOKEN'),
+          tls: configService.getValue('ENV') === 'dev' ? null : { ca: caFile },
+        },
+        {
+          namespace: 'replica',
+          host: configService.getValue('REDIS_READ_HOST'),
+          port: 6379,
+          password: configService.getValue('REDIS_AUTH_TOKEN'),
+          tls: configService.getValue('ENV') === 'dev' ? null : { ca: caFile },
+        },
+      ],
+      readyLog: true,
+      errorLog: true,
+    }),
+    ConfigModule.forRoot({
+      isGlobal: true,
+      load: [dbConfiguration],
+    }),
+    ConfigModule,
+    TypeOrmModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: async (configService: ConfigService) => ({
+        ...configService.get('database'),
+        autoLoadEntities: true,
+      }),
+    }),
+    LocationModule,
+  ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+  ],
 })
 export class AppModule {}

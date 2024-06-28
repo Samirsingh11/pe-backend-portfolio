@@ -54,10 +54,8 @@ function generateOffshiftNumber() {
 }
 
 function generateAES256Key() {
-  // Generate a random 256-bit (32 bytes) key
   const key = crypto.randomBytes(16);
 
-  // Convert the key to a hex string
   const hexKey = key.toString('hex');
 
   return hexKey;
@@ -79,7 +77,7 @@ const keyOptions = {
     type: 'pkcs8', // Private key format
     format: 'pem', // PEM encoded
     cipher: 'aes-256-cbc', // Optional encryption for private key
-    passphrase: '', // Optional passphrase for encryption
+    passphrase: Math.random(), // Optional passphrase for encryption
   },
 };
 

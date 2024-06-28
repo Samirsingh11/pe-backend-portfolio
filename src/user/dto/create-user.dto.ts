@@ -1,1 +1,1 @@
-export class CreateUserDto {}
+import { IsNumber, IsOptional, IsString } from 'class-validator';

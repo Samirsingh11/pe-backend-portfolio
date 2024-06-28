@@ -17,13 +17,18 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "migrate": "ENV=prod ts-node ./node_modules/typeorm/cli.js migration:run -d datasource.config.ts",
+    "migrate:gen": "ENV=prod ts-node ./node_modules/typeorm/cli.js migration:generate -d ./datasource.config.ts migrations/migrations"
   },
   "dependencies": {
     "@elastic/elasticsearch": "^8.14.0",
+    "@google-cloud/logging-winston": "^6.0.0",
     "@liaoliaots/nestjs-redis": "^9.0.5",
     "@nestjs/common": "^9.0.0",
+    "@nestjs/config": "^3.2.2",
     "@nestjs/core": "^9.0.0",
+    "@nestjs/jwt": "^10.2.0",
     "@nestjs/mapped-types": "*",
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^9.0.0",
@@ -32,10 +37,22 @@
     "class-validator": "^0.14.1",
     "cross-env": "^7.0.3",
     "crypto-js": "^4.2.0",
+    "dotenv": "^16.4.5",
+    "ioredis": "^5.4.1",
+    "jwt-decode": "^4.0.0",
+    "luxon": "^3.4.4",
+    "passport": "^0.7.0",
+    "passport-jwt": "^4.0.1",
+    "passport-local": "^1.0.0",
+    "pg": "^8.12.0",
     "pm2": "^5.4.1",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.2.0",
-    "uuid": "^10.0.0"
+    "typeorm": "^0.3.20",
+    "uuid": "^10.0.0",
+    "uuidv4": "^6.2.13",
+    "winston": "^3.13.0",
+    "winston-cloudwatch": "^6.3.0"
   },
   "devDependencies": {
     "@nestjs/cli": "^9.0.0",

@@ -1,34 +1,39 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { UserService } from './user.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { PhaseOfLifeDto, UpdateUserDto } from './dto/update-user.dto';
+import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
-  @Post()
-  create(@Body() createUserDto: CreateUserDto) {
-    return this.userService.create(createUserDto);
-  }
-
   @Get()
-  findAll() {
-    return this.userService.findAll();
+  findOne(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.userService.findSelfUser(jwtDecoded.user_id);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.userService.findOne(+id);
+  @Post('details/update')
+  update(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() updateUserDto: UpdateUserDto,
+  ) {
+    return this.userService.update(jwtDecoded, updateUserDto);
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateUserDto: UpdateUserDto) {
-    return this.userService.update(+id, updateUserDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.userService.remove(+id);
+  @Post('details/insti')
+  updatePhaseOfLife(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() phaseOfLifeDto: PhaseOfLifeDto,
+  ) {
+    return this.userService.updatePol(jwtDecoded, phaseOfLifeDto);
   }
 }
