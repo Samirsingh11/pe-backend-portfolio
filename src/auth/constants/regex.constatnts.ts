@@ -14,5 +14,5 @@ export const regexConstants = {
   user_name_length: 25,
   only_number: /^[0-9]+$/,
   otp: /^\d{6}$/,
-  us_phone_numbers: /^\d{10}$/,
+  us_phone_numbers: /\d{10}$/,
 };

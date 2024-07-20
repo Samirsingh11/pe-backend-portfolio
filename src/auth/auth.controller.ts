@@ -9,6 +9,7 @@ import {
   Inject,
   forwardRef,
   BadRequestException,
+  Req,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { RequestOtp, VerifyOtpDto } from './dto/create-auth.dto';
@@ -18,6 +19,9 @@ import { OtpType } from '../verificaiton/enums/verification.enum';
 import { GetHeaderCustom } from './decorators/get_headers/get_header.decorator';
 import { HeadersKeyEnum } from './enums/auth.enum';
 import { UserService } from '../user/user.service';
+import { SkipAuth } from './decorators/skip_auth/skip_auth.decorator';
+import { JwtProcessed } from './decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtResponseInterface } from './interfaces/jwt_response_interface';
 
 @Controller('auth')
 export class AuthController {
@@ -56,15 +60,23 @@ export class AuthController {
   //   return this.authService.remove(+id);
   // }
 
+  @Get('logout')
+  logout(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.userService.logOut(jwtDecoded.user_id);
+  }
+
+  @SkipAuth()
   @Post('req_otp')
   requestOtp(@Body() requestOtp: RequestOtp) {
     return this.verificationService.sendOtp(requestOtp);
   }
 
+  @SkipAuth()
   @Post('verification')
   async OtpVerification(
     @Body() verifyOtpDto: VerifyOtpDto,
     @GetHeaderCustom(HeadersKeyEnum.AppVersion) appversion: string,
+    @Req() req,
   ) {
     let data = await this.verificationService.verifyOtp(verifyOtpDto);
 
@@ -75,11 +87,12 @@ export class AuthController {
     switch (data.type) {
       case OtpType.SIGNUP:
         // login if number alread exists
-        return await this.userService.userSignup(verifyOtpDto, appversion);
+        return await this.userService.userSignup(verifyOtpDto, appversion, req);
       case OtpType.LOGIN:
         return await this.userService.login(
           verifyOtpDto.verification_data.phone_number,
           appversion,
+          req,
         );
     }
   }

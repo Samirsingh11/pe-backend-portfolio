@@ -16,6 +16,7 @@ import { UserService } from '../user/user.service';
 import { TokenInfo } from '../auth/interfaces/token_info.interface';
 import { Role } from '../auth/decorators/roles/enum/role.enum';
 import { Constants } from '../auth/constants/jwt_constants.constant';
+import { flatJson } from '../utils/flat_json.util';
 
 export interface OtpDataInterface {
   otp?: number;
@@ -40,7 +41,7 @@ export class VerificaitonService {
         this.cacheHelperService.sms_otp_key + phone_number + type,
       );
 
-    if (!rawOtpData) {
+    if (!Object.keys(rawOtpData).length) {
       return {};
     }
 
@@ -80,7 +81,6 @@ export class VerificaitonService {
         new Date().getTime() - last_send_record.sent_time <
         1000 * 20 * (!last_send_record.count ? 1 : last_send_record.count + 1)
       ) {
-        // return data;
         return {
           time_left: 5 * 60 * 1000 - (new Date().getTime() - old_otp.sent_time),
           resend_time_left:
@@ -91,13 +91,8 @@ export class VerificaitonService {
         };
       }
 
-      if (
-        new Date().getTime() - last_send_record.sent_time >
-        1000 * 30 * (!last_send_record.count ? 1 : last_send_record.count + 1)
-      ) {
-        old_otp.last_send_record.count = old_otp.last_send_record.count + 1;
-        old_otp.last_send_record.sent_time = new Date().getTime();
-      }
+      old_otp.last_send_record.count = old_otp.last_send_record.count + 1;
+      old_otp.last_send_record.sent_time = new Date().getTime();
 
       // resent the same otp and update retries
 
@@ -107,8 +102,8 @@ export class VerificaitonService {
         time_left = Math.floor(time_left / 1000);
         await this.cacheHelperService.hset(
           this.cacheHelperService.sms_otp_key + phone_number + type,
-          old_otp,
-          Math.floor((new Date().getTime() - old_otp.sent_time) / 1000),
+          flatJson(old_otp),
+          time_left,
         );
         return { time_left };
       }
@@ -128,7 +123,7 @@ export class VerificaitonService {
 
     await this.cacheHelperService.hset(
       this.cacheHelperService.sms_otp_key + phone_number + type,
-      verification_obj,
+      flatJson(verification_obj),
       5 * 60,
     );
 
@@ -151,7 +146,7 @@ export class VerificaitonService {
       verification_data.type,
     );
 
-    if (!otp_data) {
+    if (!Object.keys(otp_data).length) {
       throw new BadRequestException(
         ERROR_MESSAGE.OTP_EXPIRED_PLEASE_SEND_NEW_OTP,
       );
@@ -170,6 +165,11 @@ export class VerificaitonService {
         number: verification_data.phone_number,
       };
     } else {
+      await this.cacheHelperService.keyDelete(
+        this.cacheHelperService.sms_otp_key +
+          verification_data.phone_number +
+          verification_data.type,
+      );
       return {
         result: '1',
         type: verification_data.type,

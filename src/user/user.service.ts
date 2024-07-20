@@ -2,9 +2,11 @@ import {
   BadRequestException,
   Inject,
   Injectable,
+  InternalServerErrorException,
   forwardRef,
 } from '@nestjs/common';
 import { PhaseOfLifeDto, UpdateUserDto } from './dto/update-user.dto';
+import { Request } from 'express';
 import {
   AuthInfoInterface,
   jwtResponseInterface,
@@ -12,7 +14,7 @@ import {
 import { CacheHelperService } from '../cache_helper/cache_helper.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
-import { Repository } from 'typeorm';
+import { In, Raw, Repository } from 'typeorm';
 import { booleanConverter } from '../utils/boolean_converter.util';
 import { TokenInfo } from '../auth/interfaces/token_info.interface';
 import { uuid } from 'uuidv4';
@@ -21,6 +23,10 @@ import { Constants } from '../auth/constants/jwt_constants.constant';
 import { Role } from '../auth/decorators/roles/enum/role.enum';
 import { VerifyOtpDto } from '../auth/dto/create-auth.dto';
 import { ERROR_MESSAGE } from '../utils/error_message.util';
+import { flatJson } from '../utils/flat_json.util';
+import { SearchService } from '../search/search.service';
+import { ElasticSearchEnumValues } from '../search/enums/search.enum';
+import { calculateYOBFromAge } from '../utils/get_dob_from_age.util';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -33,19 +39,29 @@ export class UserService {
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
 
+    @Inject(forwardRef(() => SearchService))
+    private readonly searchService: SearchService,
+
     @InjectRepository(User) private readonly userRepo: Repository<User>,
   ) {
     this.jwtService = new JwtService();
   }
 
-  async login(number: number, app_version: string) {
+  async login(number: number, app_version: string, req: Request) {
     let user = await this.getUserUsingPhoneNumber(number);
     const payload: TokenInfo = {
       role: Role.USER,
       user_id: user.id,
       creation_datetime: new Date(),
     };
-    let tokens = await this.getTokens(payload, undefined, app_version);
+
+    let tokens = await this.getTokens(
+      payload,
+      req,
+      undefined,
+      app_version,
+      true,
+    );
 
     return {
       access_token: tokens.access_token,
@@ -56,29 +72,26 @@ export class UserService {
   }
 
   async selfUserRedisHashFormatter(self_user: any) {
-    if (!self_user) {
+    if (!self_user || (self_user && !Object.keys(self_user).length)) {
       return null;
     }
     let user = new User();
     self_user['id'] = parseInt(self_user['id'], 10);
     self_user['creation_datetime'] = new Date(self_user['creation_datetime']);
-    self_user['curr_pol'] = JSON.parse(self_user['curr_pol']);
-    if (self_user['curr_pol']['instituion']) {
-      self_user['curr_pol']['instituion'] = JSON.parse(
-        self_user['curr_pol']['instituion'],
-      );
-    }
-
-    self_user['deactivation_time'] = self_user['deactivation_time']
-      ? new Date(self_user['deactivation_time'])
-      : null;
-    self_user['dob'] = self_user['dob'] ? new Date(self_user['dob']) : null;
+    (self_user['curr_pol'] = JSON.parse(self_user['curr_pol'])),
+      (self_user['deactivation_time'] = self_user['deactivation_time']
+        ? new Date(self_user['deactivation_time'])
+        : null);
+    self_user['yob'] = self_user['dob'] ? +self_user['dob'] : null;
     self_user['dob_count'] = +self_user['dob_count'];
     self_user['first_name_change_count'] =
       +self_user['first_name_change_count'];
     self_user['gender_change_count'] = +self_user['gender_change_count'];
+    self_user['gender'] = +self_user['gender'];
     self_user['has_not_seen_onboarding_screen'] =
-      booleanConverter[self_user['has_not_seen_onboarding_screen']];
+      booleanConverter[self_user['has_not_seen_onboarding_screen']] == null
+        ? false
+        : booleanConverter[self_user['has_not_seen_onboarding_screen']];
     self_user['is_banned'] = booleanConverter[self_user['is_banned']];
     self_user['is_deactivated'] = booleanConverter[self_user['is_deactivated']];
     self_user['last_name_change_count'] = +self_user['last_name_change_count'];
@@ -95,27 +108,57 @@ export class UserService {
     self_user['profile_pic'] = self_user['profile_pic'];
 
     Object.keys(self_user).map((key) => {
+      if (self_user[key] === '') {
+        self_user[key] = null;
+      }
       user[key] = self_user[key];
     });
 
     return user;
   }
 
-  async findSelfUser(user_id: number) {
-    let hashUser = await this.cacheHelperService.redisFetch(
-      this.cacheHelperService.self_user_data + user_id,
+  async findBulkOtherUsers(
+    user_ids: number[],
+    return_deactivated_or_banned_users = true,
+    limited_object = false,
+  ) {
+    let result: { [key: number]: Partial<User> } = {};
+    if (!user_ids?.length) {
+      return result;
+    }
+    let users = await this.cacheHelperService.hgetallBunch(
+      user_ids.map((r) => this.cacheHelperService.self_user_data + r),
     );
-    let self_user = await this.selfUserRedisHashFormatter(hashUser);
 
-    if (!self_user) {
-      self_user = await this.userRepo.findOne({
+    for (let i = 0; i < users.length; i++) {
+      result[user_ids[i]] = await this.selfUserRedisHashFormatter(users[i]);
+    }
+
+    let ids_to_find = [];
+    user_ids.map((r, idx) => {
+      if (!result[user_ids[idx]]) {
+        ids_to_find.push(user_ids[idx]);
+      }
+    });
+
+    let where_obj = {};
+    if (!return_deactivated_or_banned_users) {
+      where_obj = {
+        is_deactivated: Raw((alias) => `${alias} is not true`),
+        is_banned: Raw((alias) => `${alias} is not true`),
+      };
+    }
+
+    if (ids_to_find.length) {
+      let user_objs = await this.userRepo.find({
         where: {
-          id: user_id,
+          id: In(user_ids),
+          ...where_obj,
         },
         relations: {
           phone_number: true,
           curr_pol: {
-            instituion: true,
+            institution: true,
           },
         },
         select: {
@@ -125,13 +168,13 @@ export class UserService {
           curr_pol: {
             id: true,
             grade_status: true,
-            instituion: {
+            institution: {
               id: true,
               name: true,
             },
           },
           deactivation_time: true,
-          dob: true,
+          yob: true,
           dob_count: true,
           first_name_change_count: true,
           gender: true,
@@ -154,9 +197,138 @@ export class UserService {
         },
       });
 
+      for (let i = 0; i < user_objs.length; i++) {
+        result[user_objs[i].id] = user_objs[i];
+      }
+    }
+
+    let redis_keys = [];
+    let redis_data = [];
+    for (let i = 0; i < user_ids.length; i++) {
+      let user = result[user_ids[i]];
+      if (user) {
+        let friend_obj: Partial<User> = {
+          id: user.id,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          profile_pic: user.profile_pic,
+          num_of_friends: user.num_of_friends,
+          num_of_flames: user.num_of_flames,
+          curr_pol: user.curr_pol,
+        };
+
+        if (limited_object) {
+          delete friend_obj['num_of_friends'];
+          delete friend_obj['num_of_flames'];
+          delete friend_obj['curr_pol'];
+        }
+
+        result[user_ids[i]] = friend_obj;
+
+        if (ids_to_find.includes(user.id)) {
+          redis_keys.push(this.cacheHelperService.self_user_data + user.id);
+          redis_data.push(flatJson(user));
+        }
+      } else {
+        result[user_ids[i]] = null;
+      }
+    }
+
+    await this.cacheHelperService.hsetBunch(redis_keys, redis_data);
+
+    return result;
+  }
+
+  async findFriendUser(user_id: number, limited_object = false) {
+    let user = (await this.findBulkOtherUsers([user_id]))[user_id];
+
+    if (!user.id) {
+      throw new BadRequestException(ERROR_MESSAGE.account_not_found);
+    }
+
+    let friend_obj: Partial<User> = {
+      id: user.id,
+      first_name: user.first_name,
+      last_name: user.last_name,
+      profile_pic: user.profile_pic,
+      num_of_friends: user.num_of_friends,
+      num_of_flames: user.num_of_flames,
+      curr_pol: user.curr_pol,
+    };
+
+    if (friend_obj?.curr_pol?.id) {
+      friend_obj.curr_pol.id = Math.floor(Math.random() * 10000);
+    }
+
+    if (limited_object) {
+      delete friend_obj['num_of_friends'];
+      delete friend_obj['num_of_flames'];
+      delete friend_obj['curr_pol'];
+    }
+
+    return friend_obj;
+  }
+
+  async findSelfUser(user_id: number) {
+    let hashUser = await this.cacheHelperService.hgetAll(
+      this.cacheHelperService.self_user_data + user_id,
+    );
+    let self_user = await this.selfUserRedisHashFormatter(hashUser);
+
+    if (!self_user) {
+      self_user = await this.userRepo.findOne({
+        where: {
+          id: user_id,
+        },
+        relations: {
+          phone_number: true,
+          curr_pol: {
+            institution: true,
+          },
+        },
+        select: {
+          id: true,
+          first_name: true,
+          creation_datetime: true,
+          curr_pol: {
+            id: true,
+            grade_status: true,
+            institution: {
+              id: true,
+              name: true,
+            },
+          },
+          deactivation_time: true,
+          yob: true,
+          dob_count: true,
+          first_name_change_count: true,
+          gender: true,
+          gender_change_count: true,
+          has_not_seen_onboarding_screen: true,
+          is_banned: true,
+          is_deactivated: true,
+          last_name: true,
+          last_name_change_count: true,
+          num_of_coins: true,
+          num_of_flames: true,
+          num_of_friends: true,
+          pending_payments: true,
+          next_polls_in: true,
+          phone_number: {
+            id: true,
+            number: true,
+          },
+          profile_pic: true,
+        },
+      });
+
+      if (self_user.has_not_seen_onboarding_screen == null) {
+        self_user.has_not_seen_onboarding_screen = false;
+      }
+
       await this.cacheHelperService.hset(
         this.cacheHelperService.self_user_data + self_user.id,
-        self_user,
+        flatJson({ ...self_user }),
         30 * 60 * 1000,
       );
     }
@@ -166,8 +338,10 @@ export class UserService {
 
   async getTokens(
     payload: TokenInfo,
+    req: Request,
     expiresIn?: number,
     app_version?: string,
+    isLogin = false,
   ) {
     const access_secret = uuid();
     const refresh_secret = uuid();
@@ -202,6 +376,8 @@ export class UserService {
           access_token: payload.ts,
           app_version: app_version,
           refresh_token: refresh_payload.ts,
+          is_deactivated: true,
+          deactivation_time: null,
         })
         .returning('*')
         .execute()
@@ -226,80 +402,232 @@ export class UserService {
           )
         : await this.setAuthInfo(
             {
-              deactivation_dt: updatedUser.deactivation_time,
+              deactivation_dt: updatedUser.deactivation_time?.getTime(),
               r_token: updatedUser.refresh_token,
               a_token: payload.ts,
               is_deactivated: updatedUser.is_deactivated,
               is_banned: updatedUser.is_banned,
+              onboarding: !updatedUser.has_not_seen_onboarding_screen,
             },
             updatedUser.id,
           );
     }
 
+    req.res.setHeader('accessToken', access_token);
+    req.res.setHeader('refreshToken', refresh_token);
+
     return { access_token, refresh_token };
+  }
+
+  async fetchAuthInfoDb(user_id: number) {
+    let user = (
+      await this.userRepo.query(
+        `
+select
+  um.deactivation_time,
+  um.refresh_token,
+   um.access_token,
+  um.is_deactivated,
+  um.is_banned,
+  um.has_not_seen_onboarding_screen
+from
+  user_master um
+where
+  um.id = $1
+      `,
+        [user_id],
+      )
+    )[0];
+
+    if (user.is_deactivated && !user.deactivation_time) {
+      throw new BadRequestException(ERROR_MESSAGE.deactivated_error);
+    }
+
+    if (
+      user.deactivation_time &&
+      new Date().getTime() < new Date(user.deactivation_time).getTime()
+    ) {
+      throw new BadRequestException(
+        ERROR_MESSAGE.account_submitted_for_deletion(
+          new Date(user.deactivation_time).toISOString(),
+        ),
+      );
+    } else if (
+      user.deactivation_time &&
+      new Date().getTime() > new Date(user.deactivation_time).getTime()
+    ) {
+      throw new BadRequestException(ERROR_MESSAGE.account_permanently_deleted);
+    }
+
+    if (user.is_banned) {
+      throw new BadRequestException(ERROR_MESSAGE.banned_error);
+    }
+
+    let data: AuthInfoInterface = {
+      a_token: user.access_token,
+      is_banned: user.is_banned,
+      deactivation_dt: user.deactivation_time,
+      is_deactivated: user.is_deactivated,
+      onboarding: !user.has_not_seen_onboarding_screen,
+      r_token: user.refresh_token,
+    };
+
+    await this.setAuthInfo(data, user_id);
+
+    return data;
   }
 
   async setAuthInfo(data: AuthInfoInterface, user_id: number) {
     await this.cacheHelperService.hset(
       this.cacheHelperService.user_auth_data + user_id,
       data,
+      24 * 60 * 60 * 1000,
     );
   }
 
   async getUserUsingPhoneNumber(number: number) {
     let user_id = (
       await this.userRepo.query(
-        `select uu.id from user uu inner join phone_number pnr on pnr.id=um.phone_number_id and pnr.phone_number=$1`,
+        `select um.id from user_master um inner join phone_number pnr on pnr.id=um.phone_number_id and pnr.number=$1`,
         [number],
       )
     )[0]?.id;
 
+    if (!user_id) {
+      throw new BadRequestException(ERROR_MESSAGE.account_not_found);
+    }
+
     return await this.findSelfUser(user_id);
   }
 
-  async userSignup(verifyOtpDto: VerifyOtpDto, app_version: string) {
+  async handleDeleteAccount(number: number) {
+    let acc = await this.userRepo.query(
+      `
+select
+  um.id,
+  um.deactivation_time
+from
+  user_master um
+  inner join phone_number pnr on pnr.id = um.phone_number_id
+  and pnr.number = $1
+      `,
+      [number],
+    );
+
+    if (
+      acc[0]?.deactivation_time &&
+      new Date().getTime() - new Date(acc[0]?.deactivation_time).getTime() >
+        24 * 60 * 60 * 1000
+    ) {
+      await this.userRepo.query(
+        `
+UPDATE
+  user_master
+set
+  first_name=null,
+  last_name=null,
+  phone_number_id=null,
+  access_token=null,
+  refresh_token=null,
+  profile_pic=null
+where
+  id = $1
+        `,
+        [acc[0]?.id],
+      );
+
+      await this.searchService.removeDocumentFromIndex(
+        acc[0]?.id,
+        ElasticSearchEnumValues.user_idx,
+      );
+      await this.searchService.removeDocumentFromIndex(
+        acc[0]?.id,
+        ElasticSearchEnumValues.relations_idx,
+      );
+
+      await this.cacheHelperService.keyDelete(
+        this.cacheHelperService.self_user_data + acc[0]?.id,
+      );
+
+      await this.cacheHelperService.zaddMainRedis(
+        this.cacheHelperService.deleteRelationEsWorker,
+        [new Date().getTime() / 1000],
+        [acc[0]?.id],
+      );
+    }
+  }
+
+  async userSignup(
+    verifyOtpDto: VerifyOtpDto,
+    app_version: string,
+    req: Request,
+  ) {
     const { user_signup_obj, verification_data } = verifyOtpDto;
     const { otp, phone_number, type } = verification_data;
+    if (!user_signup_obj) {
+      throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
     const { age, grade_status, institution_id, lat, long } = user_signup_obj;
 
     let user_insert_data;
 
     try {
-      user_insert_data = (
-        await this.userRepo.query(
-          `
-      with insert_pnr as (
-        INSERT INTO phone_number(number,not_valid,creation_datetime) VALUES ($1,false,now()) ON CONFLICT DO UPDATE SET not_valid=false returning id as pnr_id
-      ),
-      insert_user as (
-        INSERT INTO user(age,phone_number_id,creation_datetime) VALUES ($2,select * from insert_pnr,now()) RETURNING id as um_id
-      ),
-      insert_pol as (INSERT INTO phase_of_life(grade_status,institution_id,user_id,creation_datetime) VALUES ($3,$4,select * from insert_user,now()) returning id as pol_id),
-      insert_loc as (INSERT INSTO location(coordinates,user_id,creation_datetime) VALUES (ST_SetSRID(ST_MakePoint($5, $6), 4326)) returning id as loc_id)
-
-      select * from insert_pnr,insert_user,insert_pol,insert_loc
-      `,
-          [phone_number, age, grade_status, institution_id, long, lat],
-        )
-      )[0];
+      await this.userRepo.manager.transaction(async (qq) => {
+        user_insert_data = (
+          await qq.query(
+            `
+        with insert_pnr as (
+          INSERT INTO phone_number(number,not_valid,creation_datetime) VALUES ($1,false,now()) ON CONFLICT(number) DO UPDATE SET not_valid=false returning id as pnr_id
+        ),
+        insert_user as (
+          INSERT INTO user_master(yob,phone_number_id,creation_datetime) VALUES ($2,(select * from insert_pnr),now()) RETURNING id as um_id
+        ),
+        insert_pol as (INSERT INTO phase_of_life(grade_status,institution_id,user_id,creation_datetime) VALUES ($3,$4,(select * from insert_user),now()) returning id as pol_id),
+        insert_loc as (INSERT INTO location(coordinates,user_id) VALUES (ST_SetSRID(ST_MakePoint($5, $6), 4326),(select * from insert_user)) returning id as loc_id),
+        sel_data as (select name from institution where id=$4)
+  
+        select * from sel_data,insert_pnr,insert_user,insert_pol,insert_loc
+        `,
+            [
+              phone_number,
+              calculateYOBFromAge(age),
+              grade_status,
+              institution_id,
+              long,
+              lat,
+            ],
+          )
+        )[0];
+        await qq.query(
+          `UPDATE user_master set curr_pol_id=$1,loc_id=$2 where id=$3`,
+          [
+            user_insert_data.pol_id,
+            user_insert_data.loc_id,
+            user_insert_data.um_id,
+          ],
+        );
+      });
     } catch (e) {
-      // error handling
+      if (e.code == 23505) {
+        throw new BadRequestException(
+          ERROR_MESSAGE.account_with_this_phone_number_already_exists,
+        );
+      } else {
+        throw new InternalServerErrorException(
+          ERROR_MESSAGE.INTERNAL_SERVER_EXCEPTION,
+        );
+      }
     }
-
-    await this.userRepo.query(
-      `UPDATE user(curr_pol_id,loc_id) VALUES ($1,$2) where id=$3`,
-      [
-        user_insert_data.pol_id,
-        user_insert_data.loc_id,
-        user_insert_data.um_id,
-      ],
-    );
 
     let user = new User();
     user.id = user_insert_data.um_id;
     user.curr_pol = {
       id: user_insert_data.pol_id,
       grade_status: grade_status,
+      institution: {
+        id: institution_id,
+        name: user_insert_data.name,
+      },
     };
     user.phone_number = {
       id: user_insert_data.pnr_id,
@@ -312,7 +640,7 @@ export class UserService {
       creation_datetime: new Date(),
     };
 
-    let tokens = await this.getTokens(payload, undefined, app_version);
+    let tokens = await this.getTokens(payload, req, undefined, app_version);
 
     return {
       access_token: tokens.access_token,
@@ -336,12 +664,16 @@ export class UserService {
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
     const { first_name, gender, last_name, profile_pic } = updateUserDto;
 
+    let is_signup = false;
+
     let old_user_obj = await this.findSelfUser(jwtDecoded.user_id);
 
     let upsert_obj = new User();
     if (first_name !== undefined && old_user_obj.first_name != first_name) {
       if (old_user_obj.first_name_change_count < FIRST_NAME_CHANGE_COUNT) {
         upsert_obj['first_name'] = first_name;
+        upsert_obj['first_name_change_count'] =
+          old_user_obj.first_name_change_count + 1;
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('First name'));
       }
@@ -350,19 +682,28 @@ export class UserService {
     if (last_name !== undefined && old_user_obj.last_name != last_name) {
       if (old_user_obj.last_name_change_count < LAST_NAME_CHANGE_COUNT) {
         upsert_obj['last_name'] = last_name;
+        upsert_obj['last_name_change_count'] =
+          old_user_obj.last_name_change_count + 1;
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('Last name'));
       }
     }
 
+    if (gender !== undefined && !old_user_obj.gender) {
+      is_signup = true;
+    }
+
     if (gender !== undefined && old_user_obj.gender != gender) {
       if (old_user_obj.gender_change_count < GENDER_NAME_CHANGE_COUNT) {
         upsert_obj['gender'] = gender;
+        upsert_obj['gender_change_count'] =
+          old_user_obj.gender_change_count + 1;
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('Gender'));
       }
     }
 
+    // TODO: img moderation
     if (profile_pic !== undefined && old_user_obj.profile_pic != profile_pic) {
       upsert_obj['profile_pic'] = profile_pic;
     }
@@ -383,15 +724,69 @@ export class UserService {
           .set({
             ...propertiesToBeUpdated,
           })
+          .returning('*')
           .execute()
           .then((response) => {
             return response.raw[0];
           });
 
-        await this.cacheHelperService.hset(
+        await this.cacheHelperService.checkKeyBeforeSetHash(
           this.cacheHelperService.self_user_data + old_user_obj.id,
           propertiesToBeUpdated,
         );
+
+        if (is_signup) {
+          let signup_obj_es = {
+            user_name: last_name ? first_name + ' ' + last_name : first_name,
+            id: old_user_obj.id,
+            grade: old_user_obj.curr_pol.grade_status,
+            insti_id: old_user_obj.curr_pol.institution.id,
+            is_deactivate: false,
+            is_banned: false,
+            gender: gender,
+          };
+          await this.searchService.indexDocument(
+            signup_obj_es,
+            ElasticSearchEnumValues.user_idx,
+          );
+
+          let relations_doc = {
+            id: old_user_obj.id,
+            friends: [],
+          };
+          await this.searchService.indexDocument(
+            relations_doc,
+            ElasticSearchEnumValues.relations_idx,
+          );
+
+          await this.searchService.upsertContact(
+            old_user_obj.phone_number.id,
+            old_user_obj.id,
+          );
+        }
+
+        let esPropertiesToBeUpdated = {};
+        if (
+          Object.keys(propertiesToBeUpdated).includes('first_name') ||
+          Object.keys(propertiesToBeUpdated).includes('last_name')
+        ) {
+          let name = result.last_name
+            ? result.first_name + ' ' + result.last_name
+            : result.first_name;
+
+          esPropertiesToBeUpdated['user_name'] = name;
+        }
+        if (propertiesToBeUpdated['gender'] != null) {
+          esPropertiesToBeUpdated['gender'] = result.gender;
+        }
+
+        if (Object.keys(esPropertiesToBeUpdated).length) {
+          esPropertiesToBeUpdated['id'] = old_user_obj.id;
+          await this.searchService.UpsertDocument(
+            esPropertiesToBeUpdated,
+            ElasticSearchEnumValues.user_idx,
+          );
+        }
       });
     }
   }
@@ -402,32 +797,147 @@ export class UserService {
   ) {
     const { grade_status, institution_id } = phaseOfLifeDto;
 
-    await this.userRepo.query(`
-  with
-    pol_data as (
-      INSERT INTO
-        phase_of_life(grade_status, institution_id, user_id)
-      VALUES
-        ($1, $2, $3) ON CONFLICT (user_id, institution_id, grade_status)
-      DO
-        NOTHING RETURNING id
-    ),
-    updt_um as (UPDATE user_master set curr_pol_id=(select * from pol_data) where id=$1)
-      `);
+    await this.userRepo.manager.transaction(async (qq) => {
+      let result = await qq.query(
+        `
+  WITH
+  pol_data AS (
+    INSERT INTO
+      phase_of_life(grade_status, institution_id, user_id)
+    VALUES
+      ($3, $2, $1)
+    ON CONFLICT (user_id, institution_id, grade_status)
+    DO NOTHING
+    RETURNING id
+  ),
+  updt_um AS (
+    UPDATE
+      user_master
+    SET
+      curr_pol_id = (SELECT id FROM pol_data)
+    WHERE
+      id = $1
+    RETURNING
+      curr_pol_id,
+      (
+        SELECT
+          ii.name
+        FROM
+          institution ii
+        WHERE
+          ii.id = $2
+      ) AS insti_name
+  )
+SELECT
+  pol_data.id AS pol_id,
+  updt_um.curr_pol_id,
+  updt_um.insti_name
+FROM
+  pol_data,
+  updt_um;
+
+      `,
+        [jwtDecoded.user_id, institution_id, grade_status],
+      );
+
+      let pol_data = {
+        id: result[0].pol_id,
+        grade_status: grade_status,
+        institution: {
+          id: institution_id,
+          name: result[0].insti_name,
+        },
+      };
+
+      await this.cacheHelperService.checkKeyBeforeSetHash(
+        this.cacheHelperService.self_user_data + jwtDecoded.user_id,
+        flatJson({ curr_pol: pol_data }),
+      );
+
+      let updt_es = {
+        grade: grade_status,
+        insti_id: institution_id,
+        id: jwtDecoded.user_id,
+      };
+      await this.searchService.UpsertDocument(
+        updt_es,
+        ElasticSearchEnumValues.user_idx,
+      );
+    });
   }
 
   async getAuthInfo(user_id: number): Promise<AuthInfoInterface> {
-    const data = await this.cacheHelperService.hgetAll(
+    let exists = await this.cacheHelperService.keyExists(
       this.cacheHelperService.user_auth_data + user_id,
     );
-    return {
-      a_token: data.a_token,
-      deactivation_dt: data.deactivation_dt
-        ? new Date(data.deactivation_dt)
-        : null,
-      is_banned: booleanConverter[data.is_banned],
-      is_deactivated: booleanConverter[data.is_deactivated],
-      r_token: data.r_token,
-    };
+    if (exists) {
+      const data = await this.cacheHelperService.hgetAll(
+        this.cacheHelperService.user_auth_data + user_id,
+      );
+
+      return {
+        a_token: data.a_token,
+        deactivation_dt: data.deactivation_dt
+          ? new Date(data.deactivation_dt).getTime()
+          : null,
+        is_banned: booleanConverter[data.is_banned],
+        is_deactivated: booleanConverter[data.is_deactivated],
+        r_token: data.r_token,
+        onboarding: booleanConverter[data.onboarding],
+      };
+    } else {
+      return await this.fetchAuthInfoDb(user_id);
+    }
+  }
+
+  async logOut(userId: number) {
+    await this.userRepo.manager.transaction(async (qq) => {
+      await qq.query(
+        `
+        UPDATE
+          user_master
+        set
+          access_token = null,
+          refresh_token = null
+        where
+          id = $1
+        `,
+        [userId],
+      );
+
+      await this.setAuthInfo({ a_token: null, r_token: null }, userId);
+    });
+  }
+
+  async deleteAccount(userId: number) {
+    await this.userRepo.manager.transaction(async (qq) => {
+      await qq.query(
+        `UPDATE user_master set phone_number_id=null,deactivation_time=now(),is_deactivated=true where id=$1`,
+        [userId],
+      );
+      await this.setAuthInfo(
+        {
+          deactivation_dt: new Date().getTime(),
+          is_deactivated: true,
+        },
+        userId,
+      );
+    });
+  }
+
+  async deactivateAccount(userId: number) {
+    await this.userRepo.manager.transaction(async (qq) => {
+      await qq.query(
+        `UPDATE user_master set deactivation_time=now(),is_deactivated=true where id=$1`,
+        [userId],
+      );
+      await this.setAuthInfo(
+        {
+          deactivation_dt: new Date().getTime(),
+          is_deactivated: true,
+        },
+        userId,
+      );
+    });
   }
 }

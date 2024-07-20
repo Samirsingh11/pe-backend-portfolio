@@ -8,7 +8,10 @@ import {
 } from 'typeorm';
 import { PhoneNumber } from '../../phone_number/entities/phone_number.entity';
 import { PhaseOfLife } from '../../phase_of_life/entities/phase_of_life.entity';
-import { NullNumberOrmHandler } from '../../utils/orm_transformers.util';
+import {
+  NullBoolToFalseOrmHandler,
+  NullNumberOrmHandler,
+} from '../../utils/orm_transformers.util';
 import { location } from '../../location/entities/location.entity';
 
 @Entity('user_master')
@@ -61,8 +64,8 @@ export class User {
   profile_pic?: string;
 
   // dob (init 4) -> 5 bytes
-  @Column({ nullable: true, default: null, type: 'timestamptz' })
-  dob?: Date;
+  @Column({ nullable: true, default: null, type: 'int4' })
+  yob?: number;
 
   // dob_count (init 4) -> 5 bytes
   @Column({
@@ -121,7 +124,12 @@ export class User {
   phone_number?: PhoneNumber;
 
   // has_seen_onboarding_screen -> 1 byte
-  @Column({ nullable: true, default: true, type: 'bool' })
+
+  @Column({
+    nullable: true,
+    default: true,
+    type: 'bool',
+  })
   has_not_seen_onboarding_screen?: boolean;
 
   // loc_id -> 4 bytes
@@ -155,10 +163,10 @@ export class User {
 
   // curr_pol -> 4 bytes
 
-  @Column({ nullable: false, type: 'int4' })
+  @Column({ nullable: true, type: 'int4' })
   curr_pol_id?: number;
 
-  @OneToOne(() => PhaseOfLife, { nullable: false })
+  @OneToOne(() => PhaseOfLife, { nullable: true })
   @JoinColumn({ name: 'curr_pol_id' })
   curr_pol?: PhaseOfLife;
 

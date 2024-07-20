@@ -23,7 +23,7 @@ export class PhaseOfLife {
   @Column({
     nullable: false,
     type: 'enum',
-    enumName: 'grade_status_enum',
+    enumName: 'grade_status_enum_new',
     enum: GradeStatusEnum,
   })
   grade_status?: GradeStatusEnum;
@@ -33,9 +33,9 @@ export class PhaseOfLife {
 
   @ManyToOne(() => Institution)
   @JoinColumn({ name: 'institution_id' })
-  instituion?: Institution;
+  institution?: Institution;
 
-  @Column({ nullable: false, type: 'int4' })
+  @Column({ nullable: true, type: 'int4' })
   user_id?: number;
 
   @ManyToOne(() => User)

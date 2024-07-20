@@ -9,3 +9,15 @@ export class NullNumberOrmHandler {
     return data;
   }
 }
+
+export class NullBoolToFalseOrmHandler {
+  to(data) {
+    return data;
+  }
+  from(data: any): boolean {
+    if (data == null) {
+      return false;
+    }
+    return data;
+  }
+}

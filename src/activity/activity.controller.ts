@@ -8,38 +8,42 @@ import {
   Delete,
 } from '@nestjs/common';
 import { ActivityService } from './activity.service';
-import { CreateActivityDto } from './dto/create-activity.dto';
+import {
+  CreateActivityDto,
+  GetPollDataDto,
+  InboxFriendsPagination,
+  InboxYouPagination,
+} from './dto/create-activity.dto';
 import { UpdateActivityDto } from './dto/update-activity.dto';
+import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
+import { PolicyType } from '@aws-sdk/client-cloudwatch-logs';
 
-@Controller('activity')
+@Controller('inbox')
 export class ActivityController {
   constructor(private readonly activityService: ActivityService) {}
 
-  @Post()
-  create(@Body() createActivityDto: CreateActivityDto) {
-    return this.activityService.create(createActivityDto);
-  }
-
-  @Get()
-  findAll() {
-    return this.activityService.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.activityService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body() updateActivityDto: UpdateActivityDto,
+  @Post('you')
+  async Inbox(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() inboxYouPagination: InboxYouPagination,
   ) {
-    return this.activityService.update(+id, updateActivityDto);
+    return this.activityService.inbox(jwtDecoded, inboxYouPagination);
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.activityService.remove(+id);
+  @Post('friends')
+  async friends(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() inboxFriendsPagination: InboxFriendsPagination,
+  ) {
+    return this.activityService.friends(jwtDecoded, inboxFriendsPagination);
+  }
+
+  @Post('p_data')
+  async pollData(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() getPollDataDto: GetPollDataDto,
+  ) {
+    return this.activityService.getPollData(jwtDecoded.user_id, getPollDataDto);
   }
 }

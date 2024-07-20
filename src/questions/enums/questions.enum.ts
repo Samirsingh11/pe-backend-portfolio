@@ -10,3 +10,15 @@ export enum QuestionsTargetTypeEnum {
   ANY = 'any',
   OPPOSITE = 'opposite',
 }
+
+export enum OptionTypeEnum {
+  friend = 'friend',
+  contact = 'contact',
+  incontact = 'incontact',
+  influencer = 'influencer',
+}
+
+export enum ActivityRevealType {
+  nameReveal = 'name_reveal',
+  hintReveal = 'hint_reveal',
+}

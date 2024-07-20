@@ -1,0 +1,555 @@
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  forwardRef,
+} from '@nestjs/common';
+import { InjectRedis } from '@liaoliaots/nestjs-redis';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Relation } from './entities/relation.entity';
+import { Repository } from 'typeorm';
+import {
+  RelationActionTypeEnum,
+  RelationsStatusEnum,
+} from './enums/relations.enum';
+import { SearchModule } from '../search/search.module';
+import { SearchService } from '../search/search.service';
+import { ElasticSearchEnumValues } from '../search/enums/search.enum';
+import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import { ERROR_MESSAGE } from '../utils/error_message.util';
+import { UserService } from '../user/user.service';
+
+@Injectable()
+export class RelationsService {
+  constructor(
+    @InjectRepository(Relation)
+    private readonly relationsRepo: Repository<Relation>,
+
+    @Inject(forwardRef(() => SearchService))
+    private readonly searchService: SearchService,
+
+    @Inject(forwardRef(() => UserService))
+    private readonly userService: UserService,
+
+    @Inject(forwardRef(() => CacheHelperService))
+    private readonly cacheHelperService: CacheHelperService,
+  ) {}
+
+  relationQueryHandler(action: RelationActionTypeEnum) {
+    let obj: {
+      status_1?: RelationsStatusEnum;
+      status_2?: RelationsStatusEnum;
+      type?: 'insert' | 'delete';
+    } = {};
+    switch (action) {
+      case RelationActionTypeEnum.sent_req:
+        obj['status_1'] = RelationsStatusEnum.sent;
+        obj['status_2'] = RelationsStatusEnum.pending;
+        obj['type'] = 'insert';
+        break;
+      case RelationActionTypeEnum.unsend_req:
+        obj['status_1'] = RelationsStatusEnum.sent;
+        obj['status_2'] = RelationsStatusEnum.pending;
+        obj['type'] = 'delete';
+        break;
+      case RelationActionTypeEnum.approve:
+        obj['status_1'] = RelationsStatusEnum.approved;
+        obj['status_2'] = RelationsStatusEnum.approved;
+        obj['type'] = 'insert';
+        break;
+      case RelationActionTypeEnum.block:
+        obj['status_1'] = RelationsStatusEnum.has_blocked;
+        obj['status_2'] = RelationsStatusEnum.got_blocked;
+        obj['type'] = 'insert';
+        break;
+      case RelationActionTypeEnum.unblock:
+        obj['status_1'] = RelationsStatusEnum.has_blocked;
+        obj['status_2'] = RelationsStatusEnum.got_blocked;
+        obj['type'] = 'delete';
+        break;
+      case RelationActionTypeEnum.unfriend_req:
+        obj['status_1'] = RelationsStatusEnum.approved;
+        obj['status_2'] = RelationsStatusEnum.approved;
+        obj['type'] = 'delete';
+    }
+
+    return obj;
+  }
+
+  async insertRelationHandler(
+    self_user_id: number,
+    friend_id: number,
+    action_plan: {
+      status_1?: RelationsStatusEnum;
+      status_2?: RelationsStatusEnum;
+      type?: 'insert' | 'delete';
+    },
+  ) {
+    return await this.relationsRepo.manager.transaction(async (qq) => {
+      let response = await qq.query(
+        `with old_status as (
+              select
+                rr.user_1_id,
+                rr.user_2_id,
+                rr.status as old_st
+              from
+                relation rr
+              where
+                rr.user_1_id In ($1, $2)
+                and rr.user_2_id In($1, $2)
+        ),
+u1 as (
+  INSERT INTO
+    relation(user_1_id, user_2_id, status)
+  VALUES
+    ($1, $2, CASE WHEN $3='approved'::relations_status_enum THEN 'sent'::relations_status_enum ELSE $3 END) ON CONFLICT (user_1_id, user_2_id)
+  DO
+  UPDATE
+  SET
+    status = (
+      CASE
+        WHEN $3 = 'sent' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'pending' THEN 'approved' ::relations_status_enum
+          else relation.status
+        END
+        WHEN $3 = 'has_blocked' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'got_blocked' ::relations_status_enum THEN relation.status
+          else $3
+        END
+        WHEN $3 = 'approved' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'pending' ::relations_status_enum THEN $3
+          ELSE relation.status
+        END
+      END
+    ) RETURNING status
+),
+u2 as (
+  INSERT INTO
+    relation(user_1_id, user_2_id, status)
+  VALUES
+    ($2, $1, CASE WHEN $4='approved'::relations_status_enum THEN 'pending'::relations_status_enum ELSE $4 END) ON CONFLICT (user_1_id, user_2_id)
+  DO
+  UPDATE
+  SET
+    status = (
+      CASE
+        WHEN (
+          select
+            *
+          from
+            u1
+        ) = $3 THEN $4
+        ELSE CASE WHEN (
+          select
+            *
+          from
+            u1
+        ) = 'approved' THEN 'approved' ELSE relation.status END
+      END
+    ) RETURNING status as oppo_status
+)
+select
+*
+from
+u1,old_status,u2;`,
+        [self_user_id, friend_id, action_plan.status_1, action_plan.status_2],
+      );
+
+      if (response.length < 2) {
+        if (response.findIndex((r) => r.user_1_id == self_user_id) == -1) {
+          response.push({
+            status:
+              action_plan.status_1 == RelationsStatusEnum.approved
+                ? RelationsStatusEnum.sent
+                : action_plan.status_1,
+            user_1_id: self_user_id,
+            user_2_id: friend_id,
+            old_st: null,
+            oppo_status:
+              action_plan.status_2 == RelationsStatusEnum.approved
+                ? RelationsStatusEnum.pending
+                : action_plan.status_2,
+          });
+        }
+        if (response.findIndex((r) => r.user_1_id == friend_id) == -1) {
+          response.push({
+            status:
+              action_plan.status_2 == RelationsStatusEnum.approved
+                ? RelationsStatusEnum.pending
+                : action_plan.status_2,
+            user_2_id: self_user_id,
+            user_1_id: friend_id,
+            old_st: null,
+            oppo_status:
+              action_plan.status_1 == RelationsStatusEnum.approved
+                ? RelationsStatusEnum.sent
+                : action_plan.status_1,
+          });
+        }
+        [self_user_id, friend_id].map((us) => {});
+      }
+
+      let result = {};
+      response.map((r) => {
+        result[r.user_1_id] = r.old_st;
+      });
+
+      if (result[self_user_id]) {
+        if (result[self_user_id] != response[0].status) {
+          await this.searchService.updateFriendStatus(
+            self_user_id,
+            friend_id,
+            response[0].status,
+          );
+        }
+      } else {
+        await this.searchService.addOrUpsertElementToFriendsArray(
+          self_user_id.toString(),
+          [{ friend_id: friend_id, status: response[0].status }],
+          5,
+        );
+      }
+
+      // user_2
+      // adjust retries
+      try {
+        if (result[friend_id]) {
+          if (result[friend_id] != response[0].oppo_status) {
+            await this.searchService.updateFriendStatus(
+              friend_id,
+              self_user_id,
+              response[0].oppo_status,
+            );
+          }
+        } else {
+          await this.searchService.addOrUpsertElementToFriendsArray(
+            friend_id.toString(),
+            [{ friend_id: self_user_id, status: response[0].oppo_status }],
+            15,
+          );
+        }
+      } catch (e) {
+        if (result[self_user_id]) {
+          await this.searchService.updateFriendStatus(
+            self_user_id,
+            friend_id,
+            result[self_user_id],
+          );
+        } else {
+          await this.searchService.removeRelation(self_user_id, friend_id);
+        }
+      }
+
+      console.log(result[self_user_id], response[0].status);
+      if (
+        result[self_user_id] &&
+        result[self_user_id] != RelationsStatusEnum.approved &&
+        response[0].status == RelationsStatusEnum.approved
+      ) {
+        await this.cacheHelperService.Hincrby(
+          this.cacheHelperService.self_user_data + self_user_id,
+          'num_of_friends',
+          1,
+        );
+      }
+
+      if (
+        result[friend_id] &&
+        result[friend_id] != RelationsStatusEnum.approved &&
+        response[0].status == RelationsStatusEnum.approved
+      ) {
+        await this.cacheHelperService.Hincrby(
+          this.cacheHelperService.self_user_data + friend_id,
+          'num_of_friends',
+          1,
+        );
+      }
+
+      return response[0].status;
+    });
+  }
+
+  async deleteRelationHandler(
+    self_user_id,
+    friend_id,
+    action_plan: {
+      status_1?: RelationsStatusEnum;
+      status_2?: RelationsStatusEnum;
+      type?: 'insert' | 'delete';
+    },
+  ) {
+    return await this.relationsRepo.manager.transaction(async (qq) => {
+      let resp = await qq.query(
+        `
+with
+  old_data as (
+    select
+      rr.user_1_id,
+      rr.user_2_id,
+      rr.status
+    from
+      relation rr
+    where
+      rr.user_1_id In ($1, $2)
+      and rr.user_2_id In ($1, $2)
+  ),
+  u1 as (
+    delete from
+      relation
+    where
+      relation.user_1_id = $1
+      and relation.user_2_id = $2
+      and relation.status = $3
+      RETURNING true as del_1
+  ),
+  u2 as (
+    delete from
+      relation
+    where
+      relation.user_1_id = $2
+      and relation.user_2_id = $1
+      and relation.status = $4
+      RETURNING true as del_2
+  )
+select * from old_data left join u1 on true left join u2 on true
+      `,
+        [self_user_id, friend_id, action_plan.status_1, action_plan.status_2],
+      );
+
+      let result = {};
+
+      resp.map((r) => {
+        result[r.user_1_id] = r.status;
+      });
+
+      // play with retries
+      if (resp[0].del_1)
+        await this.searchService.removeRelation(self_user_id, friend_id);
+      try {
+        if (resp[0].del_2)
+          await this.searchService.removeRelation(friend_id, self_user_id);
+      } catch (e) {
+        await this.searchService.addOrUpsertElementToFriendsArray(
+          self_user_id.toString(),
+          [{ friend_id: friend_id, status: result[self_user_id] }],
+          5,
+        );
+      }
+
+      if (
+        resp[0].del_1 &&
+        resp[0].del_2 &&
+        result[self_user_id] &&
+        result[self_user_id] == RelationsStatusEnum.approved &&
+        result[friend_id] &&
+        result[friend_id] == RelationsStatusEnum.approved
+      ) {
+        await this.cacheHelperService.Hincrby(
+          this.cacheHelperService.self_user_data + self_user_id,
+          'num_of_friends',
+          -1,
+        );
+        await this.cacheHelperService.Hincrby(
+          this.cacheHelperService.self_user_data + friend_id,
+          'num_of_friends',
+          -1,
+        );
+      }
+
+      return !(resp[0].del_1 && resp[0].del_2) ? result[self_user_id] : null;
+    });
+  }
+
+  async relationHandler(
+    self_user_id: number,
+    friend_id: number,
+    action: RelationActionTypeEnum,
+  ) {
+    if (self_user_id == friend_id) {
+      throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
+    let action_plan = this.relationQueryHandler(action);
+
+    let result = { relation: null };
+    switch (action_plan.type) {
+      case 'insert':
+        let resp = await this.insertRelationHandler(
+          self_user_id,
+          friend_id,
+          action_plan,
+        );
+        result['relation'] = resp;
+        break;
+      case 'delete':
+        let del_resp = await this.deleteRelationHandler(
+          self_user_id,
+          friend_id,
+          action_plan,
+        );
+        result['relation'] = del_resp;
+        break;
+    }
+
+    return result;
+  }
+
+  async sendBucnhRequest(user_id: number, ids: number[]) {
+    ids = ids.filter((r) => r == user_id);
+    if (ids.length) {
+      await this.relationsRepo.manager.transaction(async (qq) => {
+        let q_result = (
+          await qq.query(
+            `
+with u1 as (
+  INSERT INTO
+    relation(user_1_id, user_2_id, status)
+  VALUES
+    ${ids.map(
+      (r, idx) => `($3,$${idx + 4},$1)`,
+    )} ON CONFLICT (user_1_id, user_2_id)
+  DO
+  UPDATE
+  SET
+    status = (
+      CASE
+        WHEN $1 = 'sent' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'pending' THEN 'approved' ::relations_status_enum
+          else relation.status
+        END
+        WHEN $1 = 'has_blocked' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'got_blocked' ::relations_status_enum THEN relation.status
+          else $1
+        END
+        WHEN $1 = 'approved' ::relations_status_enum THEN CASE
+          WHEN relation.status = 'pending' ::relations_status_enum THEN $1
+          ELSE relation.status
+        END
+      END
+    ) RETURNING user_1_id,user_2_id,status
+),
+u2 as (
+  INSERT INTO
+    relation(user_1_id, user_2_id, status)
+  VALUES
+    ($2, $1, $4) ${ids.map(
+      (r, idx) => `($${idx + 4},$3, $2)`,
+    )} ON CONFLICT (user_1_id, user_2_id)
+  DO
+  UPDATE
+  SET
+    status = (
+      CASE
+        WHEN (
+          select
+            *
+          from
+            u1
+        ) = $1 THEN $2
+        ELSE CASE WHEN (
+          select
+            *
+          from
+            u1
+        ) = 'approved' THEN 'approved' ELSE relation.status END
+      END
+    ) RETURNING user_1_id,user_2_id,status
+),
+self_usr_updt as (
+    UPDATE
+  user_master
+set
+  has_not_seen_onboarding_screen = null
+where
+  id = $3
+)
+select
+*
+from
+u1,u2;
+          `,
+            [
+              RelationsStatusEnum.sent,
+              RelationsStatusEnum.pending,
+              user_id,
+              ...ids,
+            ],
+          )
+        )[0];
+
+        let result = {};
+        let result_keys = [];
+        q_result.map((r) => {
+          result_keys.push(r.user_1_id + '_' + r.user_2_id);
+          result[r.user_1_id + '_' + r.user_2_id] = r.status;
+        });
+
+        let body = [];
+
+        for (let i = 0; i < result_keys.length; i++) {
+          let key = result_keys[i];
+          body.push({
+            user_id: key.split('_')[0],
+            elements: {
+              friend_id: key.split('_')[1],
+              status: result[key],
+            },
+          });
+
+          if (result[key] == RelationsStatusEnum.approved) {
+            try {
+              await this.cacheHelperService.Hincrby(
+                this.cacheHelperService.self_user_data + user_id,
+                'num_of_friends',
+                1,
+              );
+              await this.cacheHelperService.Hincrby(
+                this.cacheHelperService.self_user_data + key.split('_')[0],
+                'num_of_friends',
+                1,
+              );
+            } catch (e) {
+              // log
+            }
+          }
+        }
+
+        await this.searchService.bulkAddOrUpsertElementToFriendsArray(body, 15);
+      });
+    } else {
+      await this.relationsRepo.manager.query(
+        `
+              UPDATE
+  user_master
+set
+  has_not_seen_onboarding_screen = null
+where
+  id = $1
+        `,
+        [user_id],
+      );
+    }
+
+    await this.cacheHelperService.hset(
+      this.cacheHelperService.self_user_data + user_id,
+      { has_not_seen_onboarding_screen: null },
+    );
+
+    await this.cacheHelperService.hset(
+      this.cacheHelperService.user_auth_data + user_id,
+      { onboarding: true },
+    );
+  }
+
+  async getFriend(self_user_id: number, user_id: number) {
+    let [user, status] = await Promise.all([
+      this.userService.findFriendUser(user_id),
+      this.searchService.getUserRelations(self_user_id, [user_id]),
+    ]);
+
+    return {
+      user,
+      // @ts-ignore
+      status: status ? status[0]?.status || null : null,
+    };
+  }
+}

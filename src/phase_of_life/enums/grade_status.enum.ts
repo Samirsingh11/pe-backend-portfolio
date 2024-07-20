@@ -1,21 +1,36 @@
+import { GenderEnum } from '../../user/enums/user.enum';
+
 export enum GradeStatusEnum {
-    BACHELORS1 = 'bachelors1',
-    BACHELORS2 = 'bachelors2',
-    BACHELORS3 = 'bachelors3',
-    BACHELORS4 = 'bachelors4',
-    BACHELORS5 = 'bachelors5',
-    BACHELORS4PLUS = 'bachelors4plus',
-    BACHELORS5PLUS = 'bachelors5plus',
-    MASTERS1 = 'masters1',
-    MASTERS2 = 'masters2',
-    MASTERS3 = 'masters3',
-    MASTERS2PLUS = 'masters2plus',
-    MASTERS3PLUS = 'masters3plus',
-    UNIOTHERS = 'uniothers',
-    SCHOOLOTHERS = 'schoolothers',
-    GRADE8 = 'grade8',
-    GRADE9 = 'grade9',
-    GRADE10 = 'grade10',
-    GRADE11 = 'grade11',
-    GRADE12 = 'grade12',
+  YEAR1 = 'year1',
+  YEAR2 = 'year2',
+  YEAR3 = 'year3',
+  YEAR4 = 'year4',
+  GRADE9 = 'grade9',
+  GRADE10 = 'grade10',
+  GRADE11 = 'grade11',
+  GRADE12 = 'grade12',
+  OTHERS = 'others',
 }
+
+export const GradeInboxTitle = (gradeStatusEnum: GradeStatusEnum) => {
+  switch (gradeStatusEnum) {
+    case GradeStatusEnum.YEAR1:
+      return '1st year';
+    case GradeStatusEnum.YEAR2:
+      return '2nd year';
+    case GradeStatusEnum.YEAR3:
+      return '3rd year';
+    case GradeStatusEnum.YEAR4:
+      return '4th year';
+    case GradeStatusEnum.GRADE9:
+      return '9th grade';
+    case GradeStatusEnum.GRADE10:
+      return '10th grade';
+    case GradeStatusEnum.GRADE11:
+      return '11th grade';
+    case GradeStatusEnum.GRADE12:
+      return '12th grade';
+    case GradeStatusEnum.OTHERS:
+      return 'OTHERS';
+  }
+};

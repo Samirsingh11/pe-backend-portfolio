@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Module, ValidationPipe } from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -17,18 +17,33 @@ import { ContactBookDataModule } from './contact_book_data/contact_book_data.mod
 import { CacheHelperModule } from './cache_helper/cache_helper.module';
 import { configService } from './utils/config_service.util';
 import { RedisModule } from '@liaoliaots/nestjs-redis';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { LocationModule } from './location/location.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtModule } from '@nestjs/jwt';
 import { Constants } from './auth/constants/jwt_constants.constant';
+import { RelationsModule } from './relations/relations.module';
+import { SearchModule } from './search/search.module';
+import { LoggerModule } from '../lib';
+import { UserProductRelationsModule } from './user_product_relations/user_product_relations.module';
+import { TransactionsModule } from './transactions/transactions.module';
+import { FeaturesModule } from './features/features.module';
+import { TransactionPlansModule } from './transaction_plans/transaction_plans.module';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
 @Module({
   imports: [
+    LoggerModule.forRoot({
+      type:
+        configService.getValue('ENV') === 'dev' ? 'Debug' : 'Gcp-Cloud-Logs',
+      level: 'debug',
+      log_name: 'abc',
+      rootPath: __filename,
+      printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
+    }),
     AuthModule,
     UserModule,
     VerificaitonModule,
@@ -77,6 +92,12 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
       }),
     }),
     LocationModule,
+    RelationsModule,
+    SearchModule,
+    UserProductRelationsModule,
+    TransactionsModule,
+    FeaturesModule,
+    TransactionPlansModule,
   ],
   controllers: [AppController],
   providers: [
@@ -88,6 +109,10 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_PIPE,
+      useClass: ValidationPipe,
     },
   ],
 })

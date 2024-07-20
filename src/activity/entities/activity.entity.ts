@@ -4,6 +4,7 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../enums/activity.enum';
 import { Question } from '../../questions/entities/question.entity';
 import { User } from '../../user/entities/user.entity';
+import { ActivitiesOptions } from './activities_options.entity';
 
 @Entity()
 export class Activity {
@@ -26,16 +28,6 @@ export class Activity {
   // hint_revealed -> 1 byte
   @Column({ nullable: true, default: null, type: 'bool' })
   hint_revealed: boolean;
-
-  // option_type -> 4 bytes
-  @Column({
-    nullable: true,
-    default: null,
-    type: 'enum',
-    enum: OptionTypeEnum,
-    enumName: 'activies_option_type_enum',
-  })
-  selected_option_type: OptionTypeEnum;
 
   // Action -> 4 bytes
   @Column({
@@ -70,6 +62,9 @@ export class Activity {
   @CreateDateColumn()
   creation_datetime: Date;
 
+  @CreateDateColumn()
+  last_option_recreated_time: Date;
+
   // updt_time -> 8 bytes
   @Column({ nullable: true, default: null, type: 'timestamptz' })
   product_use_time: Date;
@@ -82,15 +77,11 @@ export class Activity {
   @JoinColumn({ name: 'question_id' })
   question: Question;
 
-  // selected_usre -> 4 bytes
-  @Column({ nullable: true, default: null, type: 'int4' })
-  user_id: number;
-
-  @ManyToOne(() => User, { nullable: true })
-  @JoinColumn({ name: 'user_id' })
-  user: User;
-
-  // selected_contactes -> 4 bytes
+  @OneToMany(
+    () => ActivitiesOptions,
+    (activitiesOptions) => activitiesOptions.activity,
+  )
+  options: ActivitiesOptions[];
 
   // Attempter -> 4 bytes
   @Column({ nullable: true, default: null, type: 'int4' })

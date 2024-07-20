@@ -18,6 +18,7 @@ import { configService } from '../../utils/config_service.util';
 import { AuthInfoInterface } from '../interfaces/jwt_response_interface';
 import { Role } from '../decorators/roles/enum/role.enum';
 import { DateTime } from 'luxon';
+import { ERROR_MESSAGE } from '../../utils/error_message.util';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -47,23 +48,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     let os_insti_id;
 
     if (payload.role === Role.USER) {
-      const user = await this.userService.getAuthInfo(payload.user_id);
+      user = await this.userService.getAuthInfo(payload.user_id);
 
-      // if not user fetch from db
-
-      if (!user) {
-        throw new ForbiddenException('You are logged out.');
+      if (!user.a_token) {
+        throw new ForbiddenException(ERROR_MESSAGE.account_logged_out);
       }
 
       if (user.is_banned) {
-        throw new ForbiddenException(
-          'Email us at contact@example.invalid if you have any concerns',
-        );
+        throw new ForbiddenException(ERROR_MESSAGE.banned_error);
       }
       if (user.is_deactivated) {
-        throw new ForbiddenException(
-          'You have deactivated your account. Please login to activate it.',
-        );
+        throw new ForbiddenException(ERROR_MESSAGE.deactivated_error);
       }
 
       // if (user.os_insti_id) {
@@ -86,25 +81,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           user: user,
         };
       }
-      if (!user.a_token) {
-        delete user['in_app_cache'];
-
-        throw new ForbiddenException('You are logged out.');
-      }
 
       if (!payload.ts) {
-        throw new ForbiddenException('You are logged out.');
+        throw new ForbiddenException(ERROR_MESSAGE.account_logged_out);
       }
 
       if (payload.ts !== user.a_token) {
-        throw new ForbiddenException('You are logged out.');
+        throw new ForbiddenException(ERROR_MESSAGE.account_logged_out);
       }
     } else if (payload.role === Role.ADMIN) {
       let val = await this.cacheHelperService.redisFetch(
         payload.user_id.toString(),
       );
       if (!val) {
-        throw new BadRequestException('Invalid request');
+        throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
       }
     }
 

@@ -1,7 +1,11 @@
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Request } from 'express';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Constants } from '../constants/jwt_constants.constant';
 import { TokenInfo } from '../interfaces/token_info.interface';
 import { UserService } from 'src/user/user.service';
@@ -9,6 +13,7 @@ import { User } from 'src/user/entities/user.entity';
 import { validate } from 'uuid';
 import { AuthInfoInterface } from '../interfaces/jwt_response_interface';
 import { CacheHelperService } from '../../cache_helper/cache_helper.service';
+import { ERROR_MESSAGE } from '../../utils/error_message.util';
 
 @Injectable()
 export class JwtRtStrategy extends PassportStrategy(Strategy, 'jwt-refresh') {
@@ -27,14 +32,17 @@ export class JwtRtStrategy extends PassportStrategy(Strategy, 'jwt-refresh') {
       user = await this.userService.getAuthInfo(payload.user_id);
     } catch (e) {
       // *
-      throw new UnauthorizedException('Cannot find this authenticated user.');
+      throw new InternalServerErrorException(
+        ERROR_MESSAGE.INTERNAL_SERVER_EXCEPTION,
+      );
     }
-    if (!user.r_token) throw new UnauthorizedException('Access Denied.');
+    if (!user.r_token)
+      throw new UnauthorizedException(ERROR_MESSAGE.access_denied);
     if (!payload.ts) {
-      throw new UnauthorizedException('Access Denied.');
+      throw new UnauthorizedException(ERROR_MESSAGE.access_denied);
     }
     if (user.r_token !== payload.ts) {
-      throw new UnauthorizedException('Access Denied.');
+      throw new UnauthorizedException(ERROR_MESSAGE.access_denied);
     }
 
     return {

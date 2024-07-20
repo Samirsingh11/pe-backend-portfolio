@@ -1,34 +1,29 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { ContactBookService } from './contact_book.service';
-import { CreateContactBookDto } from './dto/create-contact_book.dto';
-import { UpdateContactBookDto } from './dto/update-contact_book.dto';
+import { CreateContactsInfoDto } from './dto/create-contact_book.dto';
+import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 
-@Controller('contact-book')
+@Controller('contacts')
 export class ContactBookController {
   constructor(private readonly contactBookService: ContactBookService) {}
 
   @Post()
-  create(@Body() createContactBookDto: CreateContactBookDto) {
-    return this.contactBookService.create(createContactBookDto);
-  }
-
-  @Get()
-  findAll() {
-    return this.contactBookService.findAll();
-  }
-
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.contactBookService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateContactBookDto: UpdateContactBookDto) {
-    return this.contactBookService.update(+id, updateContactBookDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.contactBookService.remove(+id);
+  async updateContactBook(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() createContactsInfoDto: CreateContactsInfoDto,
+  ) {
+    return this.contactBookService.upload_contacts(
+      jwtDecoded,
+      createContactsInfoDto,
+    );
   }
 }

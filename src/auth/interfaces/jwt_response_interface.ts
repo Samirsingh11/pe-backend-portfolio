@@ -4,9 +4,10 @@ import { Role } from '../decorators/roles/enum/role.enum';
 export interface AuthInfoInterface {
   is_banned?: boolean;
   is_deactivated?: boolean;
-  deactivation_dt?: Date;
+  deactivation_dt?: number;
   a_token?: string;
   r_token?: string;
+  onboarding?: boolean;
 }
 
 export interface jwtResponseInterface {

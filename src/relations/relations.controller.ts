@@ -1,0 +1,56 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
+import { RelationsService } from './relations.service';
+import {
+  GetFriendUserDto,
+  RelationHandlerDto,
+  SendBuchRequest,
+} from './dto/create-relation.dto';
+import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
+import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+
+@Controller('relations')
+export class RelationsController {
+  constructor(private readonly relationsService: RelationsService) {}
+
+  @Post()
+  async relationHandler(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() relationHandlerDto: RelationHandlerDto,
+  ) {
+    return this.relationsService.relationHandler(
+      jwtDecoded.user_id,
+      relationHandlerDto.friend_id,
+      relationHandlerDto.action,
+    );
+  }
+
+  @Post('add_friends')
+  async onBoardingFriends(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() sendBuchRequest: SendBuchRequest,
+  ) {
+    this.relationsService.sendBucnhRequest(
+      jwtDecoded.user_id,
+      sendBuchRequest.ids,
+    );
+  }
+
+  @Post('user')
+  async getFriend(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() getFriendUserDto: GetFriendUserDto,
+  ) {
+    return this.relationsService.getFriend(
+      jwtDecoded.user_id,
+      getFriendUserDto.friend_id,
+    );
+  }
+}

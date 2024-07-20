@@ -10,7 +10,7 @@ export class PhoneNumber {
   @PrimaryGeneratedColumn('increment')
   id?: number;
 
-  @Column({ nullable: false, type: 'int4', unique: true })
+  @Column({ nullable: false, type: 'int8', unique: true })
   number?: number;
 
   @Column({ nullable: true, default: null })

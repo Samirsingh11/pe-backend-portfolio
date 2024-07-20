@@ -36,4 +36,14 @@ export class UserController {
   ) {
     return this.userService.updatePol(jwtDecoded, phaseOfLifeDto);
   }
+
+  @Get('delete_acc')
+  deleteAccount(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    this.userService.deleteAccount(jwtDecoded.user_id);
+  }
+
+  @Get('deactivate_acc')
+  deactivateAccount(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    this.userService.deactivateAccount(jwtDecoded.user_id);
+  }
 }

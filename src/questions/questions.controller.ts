@@ -1,34 +1,55 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+} from '@nestjs/common';
 import { QuestionsService } from './questions.service';
-import { CreateQuestionDto } from './dto/create-question.dto';
+import {
+  AttemptQuestionDto,
+  CreateQuestionDto,
+  MoreOptionsDto,
+} from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
+import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 
-@Controller('questions')
+@Controller('polls')
 export class QuestionsController {
   constructor(private readonly questionsService: QuestionsService) {}
 
-  @Post()
-  create(@Body() createQuestionDto: CreateQuestionDto) {
-    return this.questionsService.create(createQuestionDto);
-  }
-
   @Get()
-  findAll() {
-    return this.questionsService.findAll();
+  getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.questionsService.getPolls(jwtDecoded);
   }
 
-  @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.questionsService.findOne(+id);
+  @Post('options')
+  getOptions(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() moreOptionsDto: MoreOptionsDto,
+  ) {
+    return this.questionsService.getMoreOptions(
+      moreOptionsDto.activity_id,
+      jwtDecoded.user_id,
+    );
   }
 
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateQuestionDto: UpdateQuestionDto) {
-    return this.questionsService.update(+id, updateQuestionDto);
+  @Post('attempt')
+  attemptQuestion(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() attemptQuestionDto: AttemptQuestionDto,
+  ) {
+    return this.questionsService.attemptQuestion(
+      attemptQuestionDto,
+      jwtDecoded.user_id,
+    );
   }
 
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.questionsService.remove(+id);
-  }
+  // @Post('sender_data')
+  // revealActivity(@JwtProcessed() jwtDecoded: jwtResponseInterface){
+  //   return this.questionsService.
+  // }
 }
