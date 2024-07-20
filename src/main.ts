@@ -16,6 +16,7 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: '100mb' }));
   app.use(helmet());
 
-  await app.listen(3001);
+  const port = process.env.PORT || 3000;
+  await app.listen(port);
 }
 bootstrap();
