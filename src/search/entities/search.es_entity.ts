@@ -56,14 +56,20 @@ export const UserDocument = {
 
 export const RelationsDocument = {
   mappings: {
-    id: {
-      type: 'keyword',
-    },
-    friends: {
-      type: 'nested',
-      properties: {
-        friend_id: { type: 'keyword' },
-        status: { type: 'keyword' },
+    properties: {
+      id: {
+        type: 'keyword',
+      },
+      friends: {
+        type: 'nested',
+        properties: {
+          friend_id: {
+            type: 'keyword',
+          },
+          status: {
+            type: 'keyword',
+          },
+        },
       },
     },
   },
@@ -71,13 +77,17 @@ export const RelationsDocument = {
 
 export const ContactsDocument = {
   mappings: {
-    number: {
-      type: 'keyword',
+    properties: {
+      number: {
+        type: 'keyword',
+      },
+      from_user: {
+        type: 'keyword',
+      },
+      on_app_id: {
+        type: 'keyword',
+      },
     },
-    from_user: {
-      type: 'keyword',
-    },
-    on_app_id: 'keyword',
   },
 };
 

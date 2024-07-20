@@ -17,7 +17,7 @@ import { ContactBookDataModule } from './contact_book_data/contact_book_data.mod
 import { CacheHelperModule } from './cache_helper/cache_helper.module';
 import { configService } from './utils/config_service.util';
 import { RedisModule } from '@liaoliaots/nestjs-redis';
-import { APP_GUARD, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { LocationModule } from './location/location.module';
@@ -31,6 +31,7 @@ import { UserProductRelationsModule } from './user_product_relations/user_produc
 import { TransactionsModule } from './transactions/transactions.module';
 import { FeaturesModule } from './features/features.module';
 import { TransactionPlansModule } from './transaction_plans/transaction_plans.module';
+import { AllExceptionsFilter } from './middlewares/exception_handler';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
@@ -111,6 +112,10 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     {
       provide: APP_PIPE,
       useClass: ValidationPipe,
+    },
+    {
+      provide: APP_FILTER,
+      useClass: AllExceptionsFilter,
     },
   ],
 })
