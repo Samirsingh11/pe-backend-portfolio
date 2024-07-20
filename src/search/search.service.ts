@@ -50,13 +50,13 @@ export class SearchService {
   ) {
     this.elasticsearchService = new Client({
       name: 'slick_es',
-      node: configService.getValue('ELASTIC_SEARCH_ROUTE'),
-      maxRetries: +configService.getValue('ELASTIC_SEARCH_MAX_RETRIES'),
+      node: configService.getValue('ELASTIC_SEARCH_YAP_ROUTE'),
+      maxRetries: +configService.getValue('ELASTIC_SEARCH_YAP_MAX_RETRIES'),
       auth: {
-        username: configService.getValue('ELASTIC_SEARCH_USER'),
-        password: configService.getValue('ELASTIC_SEARCH_PASSWORD'),
+        username: configService.getValue('ELASTIC_SEARCH_YAP_USER'),
+        password: configService.getValue('ELASTIC_SEARCH_YAP_PASSWORD'),
       },
-      requestTimeout: +configService.getValue('ELASTIC_SEARCH_TIMEOUT'),
+      requestTimeout: +configService.getValue('ELASTIC_SEARCH_YAP_TIMEOUT'),
     });
   }
 

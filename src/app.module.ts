@@ -63,17 +63,15 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     RedisModule.forRoot({
       config: [
         {
-          host: configService.getValue('REDIS_MASTER_HOST'),
+          host: configService.getValue('REDIS_YAP_MASTER_HOST'),
           port: 6379,
-          password: configService.getValue('REDIS_AUTH_TOKEN'),
-          tls: configService.getValue('ENV') === 'dev' ? null : { ca: caFile },
+          password: configService.getValue('REDIS_YAP_AUTH_TOKEN'),
         },
         {
           namespace: 'replica',
-          host: configService.getValue('REDIS_READ_HOST'),
+          host: configService.getValue('REDIS_YAP_READ_HOST'),
           port: 6379,
-          password: configService.getValue('REDIS_AUTH_TOKEN'),
-          tls: configService.getValue('ENV') === 'dev' ? null : { ca: caFile },
+          password: configService.getValue('REDIS_YAP_AUTH_TOKEN'),
         },
       ],
       readyLog: true,
