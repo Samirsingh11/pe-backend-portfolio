@@ -376,7 +376,7 @@ export class UserService {
           access_token: payload.ts,
           app_version: app_version,
           refresh_token: refresh_payload.ts,
-          is_deactivated: true,
+          is_deactivated: null,
           deactivation_time: null,
         })
         .returning('*')

@@ -24,15 +24,15 @@ export class AllExceptionsFilter implements ExceptionFilter {
     private readonly httpAdapterHost: HttpAdapterHost,
     @Inject(LoggerFactoryIoCAnchor) private loggerFactory: LoggerFactory,
   ) {}
-  private logger = this.loggerFactory.generate({
-    issuerFilename: __filename,
-  });
+  // private logger = this.loggerFactory.generate({
+  //   issuerFilename: __filename,
+  // });
   catch(exception: unknown, host: ArgumentsHost): void {
     const { httpAdapter } = this.httpAdapterHost;
 
     const ctx = host.switchToHttp();
 
-    if (configService.getValue('ENV') === 'dev') {
+    if (configService.getValue('ENV') === 'dev' || true) {
       console.log({ exception });
     }
 
@@ -65,9 +65,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         exception instanceof NotImplementedException
       )
     ) {
-      this.logger.error(
-        `ERROR_ERROR: ${exception} ${JSON.stringify(exception)}`,
-      );
+      // this.logger.error(
+      //   `ERROR_ERROR: ${exception} ${JSON.stringify(exception)}`,
+      // );
+      console.log(`ERROR_ERROR: ${exception} ${JSON.stringify(exception)}`);
     }
 
     const httpStatus =

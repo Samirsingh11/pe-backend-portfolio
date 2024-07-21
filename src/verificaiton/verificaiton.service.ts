@@ -137,6 +137,26 @@ export class VerificaitonService {
   async verifyOtp(verifyOtpDto: VerifyOtpDto) {
     const { user_signup_obj, verification_data } = verifyOtpDto;
 
+    const phone_numbers = {};
+
+    if (phone_numbers[verification_data.phone_number]) {
+      if (
+        phone_numbers[verification_data.phone_number] == verification_data.otp
+      ) {
+        return {
+          result: '1',
+          type: verification_data.type,
+          number: verification_data.phone_number,
+        };
+      } else {
+        return {
+          result: '0',
+          type: verification_data.type,
+          number: verification_data.phone_number,
+        };
+      }
+    }
+
     if (![OtpType.LOGIN, OtpType.SIGNUP].includes(verification_data.type)) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
     }

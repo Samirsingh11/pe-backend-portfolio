@@ -131,7 +131,7 @@ export class ContactBookService {
       ],
     };
 
-    return result;
+    return [];
   }
 
   async uploadContactHandler(data: { user_id: number; contact: string }) {
