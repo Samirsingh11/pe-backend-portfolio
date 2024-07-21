@@ -1003,6 +1003,8 @@ where
 
     for (let i = 0; i < random_questions.length; i++) {
       let question: Question = random_questions[i];
+      question.image_url =
+        AllEmojis[Math.floor(AllEmojis.length * Math.random())];
       let options: {
         id?: number;
         type?: OptionTypeEnum;
