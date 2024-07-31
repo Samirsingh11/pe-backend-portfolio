@@ -13,6 +13,7 @@ import {
   GetPollDataDto,
   InboxFriendsPagination,
   InboxYouPagination,
+  RevealPollData,
 } from './dto/create-activity.dto';
 import { UpdateActivityDto } from './dto/update-activity.dto';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
@@ -36,7 +37,10 @@ export class ActivityController {
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() inboxFriendsPagination: InboxFriendsPagination,
   ) {
-    return this.activityService.friends(jwtDecoded, inboxFriendsPagination);
+    return this.activityService.mainFeed(
+      jwtDecoded.user_id,
+      inboxFriendsPagination,
+    );
   }
 
   @Post('p_data')
@@ -45,5 +49,17 @@ export class ActivityController {
     @Body() getPollDataDto: GetPollDataDto,
   ) {
     return this.activityService.getPollData(jwtDecoded.user_id, getPollDataDto);
+  }
+
+  @Post('p_user')
+  async reveal(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() revealPollData: RevealPollData,
+  ) {
+    return this.activityService.revealActivity(
+      revealPollData.activity_id,
+      jwtDecoded.user_id,
+      revealPollData.type,
+    );
   }
 }

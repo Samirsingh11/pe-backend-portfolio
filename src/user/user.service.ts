@@ -6,7 +6,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { PhaseOfLifeDto, UpdateUserDto } from './dto/update-user.dto';
-import { Request } from 'express';
+import e, { Request } from 'express';
 import {
   AuthInfoInterface,
   jwtResponseInterface,
@@ -27,6 +27,7 @@ import { flatJson } from '../utils/flat_json.util';
 import { SearchService } from '../search/search.service';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { calculateYOBFromAge } from '../utils/get_dob_from_age.util';
+import { ImagekitCustomTransformer } from '../utils/imagekitCustomTransformer.util';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -75,6 +76,11 @@ export class UserService {
     if (!self_user || (self_user && !Object.keys(self_user).length)) {
       return null;
     }
+
+    if (Object.keys(self_user).findIndex((r) => r == 'invite_count') != -1) {
+      self_user['invite_count'] = +self_user?.invite_count;
+    }
+
     let user = new User();
     self_user['id'] = parseInt(self_user['id'], 10);
     self_user['creation_datetime'] = new Date(self_user['creation_datetime']);
@@ -84,6 +90,8 @@ export class UserService {
         : null);
     self_user['yob'] = self_user['dob'] ? +self_user['dob'] : null;
     self_user['dob_count'] = +self_user['dob_count'];
+    self_user['grade_change_count'] = +self_user['grade_change_count'];
+    self_user['insti_change_count'] = +self_user['insti_change_count'];
     self_user['first_name_change_count'] =
       +self_user['first_name_change_count'];
     self_user['gender_change_count'] = +self_user['gender_change_count'];
@@ -105,7 +113,10 @@ export class UserService {
     self_user['phone_number'] = self_user['phone_number']
       ? JSON.parse(self_user['phone_number'])
       : null;
-    self_user['profile_pic'] = self_user['profile_pic'];
+    self_user['profile_pic'] = ImagekitCustomTransformer(
+      self_user['profile_pic'],
+      {},
+    );
 
     Object.keys(self_user).map((key) => {
       if (self_user[key] === '') {
@@ -211,13 +222,15 @@ export class UserService {
           id: user.id,
           first_name: user.first_name,
           last_name: user.last_name,
-          profile_pic: user.profile_pic,
+          gender: user.gender,
+          profile_pic: ImagekitCustomTransformer(user.profile_pic, {}),
           num_of_friends: user.num_of_friends,
           num_of_flames: user.num_of_flames,
           curr_pol: user.curr_pol,
         };
 
         if (limited_object) {
+          delete friend_obj['gender'];
           delete friend_obj['num_of_friends'];
           delete friend_obj['num_of_flames'];
           delete friend_obj['curr_pol'];
@@ -271,7 +284,7 @@ export class UserService {
 
   async findSelfUser(user_id: number) {
     let hashUser = await this.cacheHelperService.hgetAll(
-      this.cacheHelperService.self_user_data + user_id,
+      this.cacheHelperService.self_user_data + user_id + 1,
     );
     let self_user = await this.selfUserRedisHashFormatter(hashUser);
 
@@ -295,6 +308,7 @@ export class UserService {
             grade_status: true,
             institution: {
               id: true,
+              type: true,
               name: true,
             },
           },
@@ -302,6 +316,9 @@ export class UserService {
           yob: true,
           dob_count: true,
           first_name_change_count: true,
+          invite_count: true,
+          grade_change_count: true,
+          insti_change_count: true,
           gender: true,
           gender_change_count: true,
           has_not_seen_onboarding_screen: true,
@@ -331,7 +348,14 @@ export class UserService {
         flatJson({ ...self_user }),
         30 * 60 * 1000,
       );
+
+      self_user.profile_pic = ImagekitCustomTransformer(
+        self_user.profile_pic,
+        {},
+      );
     }
+
+    console.log(self_user.profile_pic);
 
     return self_user;
   }
@@ -408,6 +432,7 @@ export class UserService {
               is_deactivated: updatedUser.is_deactivated,
               is_banned: updatedUser.is_banned,
               onboarding: !updatedUser.has_not_seen_onboarding_screen,
+              creation_datetime: updatedUser.creation_datetime,
             },
             updatedUser.id,
           );
@@ -662,7 +687,7 @@ where
   }
 
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
-    const { first_name, gender, last_name, profile_pic } = updateUserDto;
+    let { first_name, gender, last_name, profile_pic } = updateUserDto;
 
     let is_signup = false;
 
@@ -705,6 +730,9 @@ where
 
     // TODO: img moderation
     if (profile_pic !== undefined && old_user_obj.profile_pic != profile_pic) {
+      if (profile_pic) {
+        profile_pic = profile_pic.replace('prod-yap/', '');
+      }
       upsert_obj['profile_pic'] = profile_pic;
     }
 
@@ -884,6 +912,7 @@ FROM
         is_deactivated: booleanConverter[data.is_deactivated],
         r_token: data.r_token,
         onboarding: booleanConverter[data.onboarding],
+        creation_datetime: new Date(data.creation_datetime),
       };
     } else {
       return await this.fetchAuthInfoDb(user_id);
@@ -939,5 +968,48 @@ FROM
         userId,
       );
     });
+  }
+
+  async getYaps(userId: number, isNewUser: boolean) {
+    // check if friend?
+    return await this.userRepo.query(
+      `
+    select
+      qq.id,qq.prompt,qq.emoji,qq.image_url
+    from
+      question qq
+      order by random()
+
+      limit 3
+      `,
+    );
+    const cacheData = await this.cacheHelperService.redisFetch(
+      this.cacheHelperService.top_yaps + userId,
+    );
+    let finalResult = cacheData ? JSON.parse(cacheData) : [];
+    if (!cacheData) {
+      const result = await this.searchService.topDrips(userId);
+
+      if (result.length) {
+        finalResult = await this.userRepo.query(
+          `
+        select
+          qq.id,qq.prompt,qq.emoji,qq.image_url
+        from
+          question qq
+        where
+          qq.id In (${result.map((r, idx) => `$${idx + 1}`)})
+          `,
+          result,
+        );
+        await this.cacheHelperService.redisAdd(
+          this.cacheHelperService.top_yaps + userId,
+          JSON.stringify(finalResult),
+          isNewUser ? 15 * 60 * 1000 : 24 * 60 * 60 * 1000,
+        );
+      }
+    }
+
+    return finalResult;
   }
 }

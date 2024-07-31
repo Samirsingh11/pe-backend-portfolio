@@ -71,6 +71,14 @@ export class RelationsService {
         obj['status_1'] = RelationsStatusEnum.approved;
         obj['status_2'] = RelationsStatusEnum.approved;
         obj['type'] = 'delete';
+      case RelationActionTypeEnum.hide:
+        obj['status_1'] = RelationsStatusEnum.hid;
+        obj['status_2'] = RelationsStatusEnum.was_hidden;
+        obj['type'] = 'insert';
+      case RelationActionTypeEnum.unhide:
+        obj['status_1'] = RelationsStatusEnum.hid;
+        obj['status_2'] = RelationsStatusEnum.was_hidden;
+        obj['type'] = 'delete';
     }
 
     return obj;
@@ -120,6 +128,7 @@ u1 as (
           WHEN relation.status = 'pending' ::relations_status_enum THEN $3
           ELSE relation.status
         END
+        ELSE relation.status
       END
     ) RETURNING status
 ),
@@ -194,40 +203,74 @@ u1,old_status,u2;`,
         result[r.user_1_id] = r.old_st;
       });
 
-      if (result[self_user_id]) {
-        if (result[self_user_id] != response[0].status) {
-          await this.searchService.updateFriendStatus(
-            self_user_id,
-            friend_id,
-            response[0].status,
-          );
-        }
-      } else {
-        await this.searchService.addOrUpsertElementToFriendsArray(
-          self_user_id.toString(),
-          [{ friend_id: friend_id, status: response[0].status }],
-          5,
-        );
-      }
+      // if (result[self_user_id]) {
+      //   if (result[self_user_id] != response[0].status) {
+      //     await this.searchService.updateFriendStatus(
+      //       self_user_id,
+      //       friend_id,
+      //       response[0].status,
+      //     );
+      //   }
+      // } else {
+      //   await this.searchService.addOrUpsertElementToFriendsArray(
+      //     self_user_id.toString(),
+      //     [
+      //       {
+      //         friend_id: friend_id,
+      //         status: response[0].status,
+      //         last_updt_time: new Date().getTime(),
+      //       },
+      //     ],
+      //     5,
+      //   );
+      // }
+      await this.searchService.addOrUpsertElementToFriendsArray(
+        self_user_id.toString(),
+        [
+          {
+            friend_id: friend_id,
+            status: response[0].status,
+            last_updt_time: new Date().getTime(),
+          },
+        ],
+        5,
+      );
 
       // user_2
       // adjust retries
       try {
-        if (result[friend_id]) {
-          if (result[friend_id] != response[0].oppo_status) {
-            await this.searchService.updateFriendStatus(
-              friend_id,
-              self_user_id,
-              response[0].oppo_status,
-            );
-          }
-        } else {
-          await this.searchService.addOrUpsertElementToFriendsArray(
-            friend_id.toString(),
-            [{ friend_id: self_user_id, status: response[0].oppo_status }],
-            15,
-          );
-        }
+        // if (result[friend_id]) {
+        //   if (result[friend_id] != response[0].oppo_status) {
+        //     await this.searchService.updateFriendStatus(
+        //       friend_id,
+        //       self_user_id,
+        //       response[0].oppo_status,
+        //     );
+        //   }
+        // } else {
+        //   await this.searchService.addOrUpsertElementToFriendsArray(
+        //     friend_id.toString(),
+        //     [
+        //       {
+        //         friend_id: self_user_id,
+        //         status: response[0].oppo_status,
+        //         last_updt_time: new Date().getTime(),
+        //       },
+        //     ],
+        //     15,
+        //   );
+        // }
+        await this.searchService.addOrUpsertElementToFriendsArray(
+          friend_id.toString(),
+          [
+            {
+              friend_id: self_user_id,
+              status: response[0].oppo_status,
+              last_updt_time: new Date().getTime(),
+            },
+          ],
+          15,
+        );
       } catch (e) {
         if (result[self_user_id]) {
           await this.searchService.updateFriendStatus(
@@ -240,7 +283,6 @@ u1,old_status,u2;`,
         }
       }
 
-      console.log(result[self_user_id], response[0].status);
       if (
         result[self_user_id] &&
         result[self_user_id] != RelationsStatusEnum.approved &&

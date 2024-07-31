@@ -19,6 +19,7 @@ import { AuthInfoInterface } from '../interfaces/jwt_response_interface';
 import { Role } from '../decorators/roles/enum/role.enum';
 import { DateTime } from 'luxon';
 import { ERROR_MESSAGE } from '../../utils/error_message.util';
+import { oneDayMilis } from '../../utils/expiry_time.util';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -102,6 +103,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       user_id: payload.user_id,
       role: payload.role,
       user: user,
+      is_new_user: user.creation_datetime
+        ? new Date().getTime() - new Date(user.creation_datetime).getTime() <
+          oneDayMilis * 2
+        : false,
     };
   }
 }

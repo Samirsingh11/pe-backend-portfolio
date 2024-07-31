@@ -16,6 +16,9 @@ export class PhoneNumber {
   @Column({ nullable: true, default: null })
   not_valid?: boolean;
 
+  @Column({ nullable: true, default: null })
+  last_activity_fetch_time?: Date;
+
   @CreateDateColumn()
   creation_datetime?: Date;
 }

@@ -33,6 +33,8 @@ import { FeaturesModule } from './features/features.module';
 import { TransactionPlansModule } from './transaction_plans/transaction_plans.module';
 import { AllExceptionsFilter } from './middlewares/exception_handler';
 
+import { FeedNotifsModule } from './feed_notifs/feed_notifs.module';
+
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
 @Module({
@@ -97,6 +99,8 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     TransactionsModule,
     FeaturesModule,
     TransactionPlansModule,
+
+    FeedNotifsModule,
   ],
   controllers: [AppController],
   providers: [

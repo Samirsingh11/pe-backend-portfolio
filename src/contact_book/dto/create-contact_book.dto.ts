@@ -6,7 +6,9 @@ import {
   IsOptional,
   isEnum,
   IsNumber,
+  IsEnum,
 } from 'class-validator';
+import { MainFeaturesEnum } from '../../features/enums/features.enum';
 
 export class IndividualContactDto {
   @IsArray()
@@ -38,7 +40,7 @@ export class CreateContactsInfoDto {
 
 export class SuggestionsPaginationDto {
   @IsNumber()
-  type: 0 | 1 | 2 | 3;
+  type: 0 | 1 | 2 | 3 | 4;
 
   @IsNumber()
   pagination_key: number;
@@ -47,9 +49,29 @@ export class SuggestionsPaginationDto {
 export class ProfileSuggestionsDto {
   @IsOptional()
   @IsNumber()
-  user_id: number;
+  other_user_id: number;
 
   @IsNumber()
   @IsOptional()
   pagination_key: number;
+}
+
+export class GetInviteDto {
+  @IsNumber()
+  @IsOptional()
+  pagination_key: number;
+}
+
+export class InviteUserDto {
+  @IsNumber()
+  id: number;
+}
+
+export class ProductSuggestions {
+  @IsNumber()
+  @IsOptional()
+  pagination_key: number;
+
+  @IsEnum(MainFeaturesEnum)
+  type: MainFeaturesEnum;
 }

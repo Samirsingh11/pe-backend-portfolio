@@ -4,6 +4,8 @@ export enum RelationsStatusEnum {
   approved = 'approved',
   has_blocked = 'has_blocked',
   got_blocked = 'got_blocked',
+  was_hidden = 'was_hidden',
+  hid = 'hid',
 }
 
 export enum RelationActionTypeEnum {
@@ -13,4 +15,6 @@ export enum RelationActionTypeEnum {
   approve = 'approve',
   block = 'block',
   unblock = 'unblock',
+  hide = 'hide',
+  unhide = 'unhide',
 }

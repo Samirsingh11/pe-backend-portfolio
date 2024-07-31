@@ -13,7 +13,10 @@ import { Question } from '../../questions/entities/question.entity';
 import { ExpiryTypeEnum } from '../../transaction_plans/enum/transaction_plan.enum';
 
 @Entity()
-@Index('upr_user_to_product', ['user_id', 'feature_id', 'product_expiry_type'])
+@Index('upr_user_to_product', ['user_id', 'feature_id'], {
+  where: 'is_coin_product is not true',
+  unique: true,
+})
 export class UserProductRelation {
   @PrimaryGeneratedColumn('increment')
   id: number;
@@ -32,14 +35,14 @@ export class UserProductRelation {
   @JoinColumn({ name: 'feature_id' })
   feature: Feature;
 
-  @Column({ nullable: true, default: null, type: 'time with time zone' })
+  @Column({ nullable: true, default: null, type: 'timestamp' })
   expiry_time: Date;
 
   @Column({ nullable: true, default: 0 })
   count: number;
 
   @Column({ nullable: true, default: null })
-  product_expiry_type: ExpiryTypeEnum;
+  is_coin_product: boolean;
 
   @Column({ nullable: true, default: null })
   target_user_id: number;
@@ -54,9 +57,6 @@ export class UserProductRelation {
   @ManyToOne(() => User)
   @JoinColumn({ name: 'question_id' })
   question: Question;
-
-  @Column({ nullable: true, default: null })
-  inactive: boolean;
 
   @CreateDateColumn()
   creation_datetime: Date;

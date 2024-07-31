@@ -25,14 +25,18 @@ import { Repository } from 'typeorm';
 import { GradeStatusEnum } from '../phase_of_life/enums/grade_status.enum';
 import { UserService } from '../user/user.service';
 import { inAppSuggestionsTitle } from '../contact_book/contact_book.service';
-
-export const userResultLength = 20;
-export const friendsOfFriendsLength = 10;
-export const fromSchoolLength = 10;
-export const fromContactLength = 10;
-export const fromContactToInviteLength = 20;
-
-export const totalInstiLength = 15;
+import { randomRangeSleep } from '../utils/sleep.util';
+import { urlToHttpOptions } from 'url';
+import { paginationHandler } from '../utils/pagination_handler.util';
+import {
+  friendsOfFriendsLength,
+  fromSchoolLength,
+  fromContactLength,
+  fromContactToInviteLength,
+  userResultLength,
+  totalInstiLength,
+  profileSuggestionTotalLen,
+} from '../app.constants';
 
 @Injectable()
 export class SearchService {
@@ -54,7 +58,8 @@ export class SearchService {
       maxRetries: +configService.getValue('ELASTIC_SEARCH_YAP_MAX_RETRIES'),
       auth: {
         username: configService.getValue('ELASTIC_SEARCH_YAP_USER'),
-        password: configService.getValue('ELASTIC_SEARCH_YAP_PASSWORD'),
+        password:
+          `'` + configService.getValue('ELASTIC_SEARCH_YAP_PASSWORD') + `'`,
       },
       requestTimeout: +configService.getValue('ELASTIC_SEARCH_YAP_TIMEOUT'),
     });
@@ -117,7 +122,8 @@ VALUES
         }),
       ]);
 
-      if (i % 500 == 0 && i > 1) {
+      if (i % 50 == 0 && i > 1) {
+        await randomRangeSleep(5, 5);
         console.log(`starting: ${i} ${data.length} ${i / data.length} `);
         await Promise.allSettled(promises);
         promises = [];
@@ -147,8 +153,24 @@ VALUES
     column: string,
     index: ElasticSearchEnumValues,
     retries = 3,
+    checkBeforeInsert = false,
   ) {
     let data;
+    let script = `ctx._source.${column}.addAll(params.data)`;
+    if (checkBeforeInsert) {
+      script = `for (dd in params.data) {
+              boolean exists = false;
+              for (int i = 0; i < ctx._source.${column}.size(); i++) {
+                  if (ctx._source.${column}[i] == dd) {
+                      exists = true;
+                      break;
+                  }
+              }
+              if (!exists) {
+                  ctx._source.${column}.add(dd);
+              }
+          }`;
+    }
     try {
       data = await this.elasticsearchService.update({
         index: index,
@@ -156,7 +178,7 @@ VALUES
         retry_on_conflict: retries,
         body: {
           script: {
-            source: `ctx._source.${column}.addAll(params.data)`,
+            source: script,
             params: {
               data: elements,
             },
@@ -224,7 +246,6 @@ VALUES
     elements: any[],
     retries = 3,
   ) {
-    let column = 'friends';
     await this.elasticsearchService.update({
       index: ElasticSearchEnumValues.relations_idx,
       id: user_id,
@@ -232,23 +253,32 @@ VALUES
       body: {
         script: {
           source: `
-          for (newFriend in params.data) {
-              boolean exists = false;
-              for (int i = 0; i < ctx._source.friends.size(); i++) {
-                  if (ctx._source.friends[i].friend_id == newFriend.friend_id) {
-                      ctx._source.friends[i].status = newFriend.status;
-                      exists = true;
-                      break;
-                  }
-              }
-              if (!exists) {
-                  ctx._source.friends.add(newFriend);
-              }
-          }
+            for (newFriend in params.data) {
+                boolean exists = false;
+                for (int i = 0; i < ctx._source.friends.size(); i++) {
+                    if (ctx._source.friends[i].friend_id == newFriend.friend_id) {
+                        ctx._source.friends[i].status = newFriend.status;
+                        ctx._source.friends[i].last_updt_time = new Date().getTime();
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    ctx._source.friends.add(newFriend);
+                }
+            }
           `,
           params: {
             data: elements,
           },
+        },
+        upsert: {
+          id: +user_id,
+          friends: elements.map((element) => ({
+            friend_id: element.friend_id,
+            status: element.status,
+            last_updt_time: new Date().getTime(),
+          })),
         },
       },
     });
@@ -520,9 +550,128 @@ VALUES
     return [];
   }
 
-  async getDirectFriends(user_id: number, status: RelationsStatusEnum) {
+  async getAllRelations(user_id) {
     const body = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.relations_idx,
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                id: user_id,
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    // @ts-ignore
+    const relationsList = body.hits.hits[0]?._source?.friends?.map(
+      (r) => r.friend_id,
+    );
+
+    return relationsList || [];
+  }
+
+  async getTopPendingFriends(
+    user_id: number,
+    exclude_list: number[],
+    total_len = 10,
+  ) {
+    const friend_ids = await this.getDirectFriends(
+      user_id,
+      RelationsStatusEnum.pending,
+      exclude_list,
+      'desc',
+      total_len,
+    );
+
+    const mutuals = await this.FriendsOfFriendsRanking(friend_ids, [user_id]);
+    const mutuals_dict = {};
+    mutuals.map((r) => {
+      mutuals_dict[r.friend_id] = r.mutual_friends_count;
+    });
+
+    const result: { user_id: number; mutuals: number }[] = [];
+
+    friend_ids.map((r) => {
+      result.push({
+        user_id: r,
+        mutuals: mutuals_dict[r] || 0,
+      });
+    });
+
+    return result;
+  }
+
+  async getDirectFriends(
+    user_id: number,
+    status: RelationsStatusEnum,
+    exclude_list = [] as number[],
+    last_updt_time_order?: 'asc' | 'desc',
+    size = 15,
+  ): Promise<number[]> {
+    let mustNot = {};
+
+    if (exclude_list.length) {
+      mustNot['must_not'] = [
+        {
+          terms: {
+            id: exclude_list,
+          },
+        },
+      ];
+    }
+
+    const sort = {};
+
+    if (last_updt_time_order != null) {
+      sort['sort'] = [
+        {
+          'friends.last_updt_time': {
+            order: last_updt_time_order,
+          },
+        },
+      ];
+    }
+
+    const fs = require('fs');
+    fs.writeFileSync(
+      'abc',
+      JSON.stringify({
+        index: ElasticSearchEnumValues.relations_idx,
+        size: size,
+        body: {
+          query: {
+            bool: {
+              must: [
+                { term: { id: user_id } },
+                {
+                  nested: {
+                    path: 'friends',
+                    query: {
+                      bool: {
+                        must: [{ term: { 'friends.status': status } }],
+                      },
+                    },
+                    inner_hits: {
+                      _source: ['friends.friend_id'],
+                    },
+                  },
+                },
+              ],
+              ...mustNot,
+            },
+          },
+        },
+        ...sort,
+      }),
+    );
+
+    const body = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: size,
       body: {
         query: {
           bool: {
@@ -542,9 +691,11 @@ VALUES
                 },
               },
             ],
+            ...mustNot,
           },
         },
       },
+      ...sort,
     });
 
     const friends =
@@ -887,6 +1038,7 @@ VALUES
           number: contact.number,
           from_user: [user_id],
           on_app_id: contact.onAppId,
+          invited_users: [],
         },
       });
     }
@@ -1159,6 +1311,7 @@ VALUES
               for (int i = 0; i < ctx._source.friends.size(); i++) {
                 if (ctx._source.friends[i].friend_id == params.friendId) {
                   ctx._source.friends[i].status = params.newStatus;
+                  ctx._source.friends[i].last_updt_time=new Date().getTime();
                   break;
                 }
               }
@@ -1679,5 +1832,300 @@ VALUES
     });
 
     return response;
+  }
+
+  async topDrips(userId: number) {
+    const result = await this.elasticsearchService.search({
+      size: 0,
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                selected_user_id: userId,
+              },
+            },
+          ],
+        },
+      },
+      aggs: {
+        top_questions: {
+          terms: {
+            field: 'question_id',
+            size: 3,
+            order: {
+              _count: 'desc',
+            },
+          },
+        },
+      },
+    });
+
+    const data = result.aggregations['top_questions']?.['buckets']?.map(
+      (r) => r.key,
+    );
+
+    return data;
+  }
+
+  async activityFeed(
+    user_id: number,
+    pagination_key: number,
+    max_items: number,
+  ) {
+    const friends = await this.getDirectFriends(
+      user_id,
+      RelationsStatusEnum.approved,
+    );
+
+    const must = [];
+    const mustNotif = [];
+
+    if (pagination_key) {
+      must.push({
+        range: {
+          selected_time: {
+            lt: pagination_key,
+          },
+        },
+      });
+      mustNotif.push({
+        range: {
+          creation_datetime: {
+            lt: pagination_key,
+          },
+        },
+      });
+    }
+
+    let [feed, notifs] = await Promise.all([
+      this.elasticsearchService.search({
+        index: ElasticSearchEnumValues.activity_idx,
+        body: {
+          size: max_items,
+          _source: ['id', 'selected_time'],
+          query: {
+            bool: {
+              must: [
+                {
+                  terms: {
+                    selected_user_id: friends,
+                  },
+                },
+                ...must,
+              ],
+            },
+          },
+        },
+      }),
+      this.elasticsearchService.search({
+        index: ElasticSearchEnumValues.notif_idx,
+        size: max_items,
+        _source: ['id', 'creation_datetime'],
+        body: {
+          query: {
+            bool: {
+              must: [
+                {
+                  term: {
+                    for_user_id: user_id,
+                  },
+                },
+                ...mustNotif,
+              ],
+            },
+          },
+        },
+      }),
+    ]);
+
+    const feed_data = feed.hits.hits.map((r) => {
+      // @ts-ignore
+      return {
+        // @ts-ignore
+        id: r._source.id,
+        // @ts-ignore
+        time: r._source.selected_time,
+        type: 'activity',
+      };
+    });
+
+    const notif_data = notifs.hits.hits.map((r) => {
+      return {
+        // @ts-ignore
+        id: r._source.id,
+        // @ts-ignore
+        time: r._source.creation_datetime,
+        type: 'notif',
+      };
+    });
+
+    let result = [...feed_data, ...notif_data];
+
+    result = result.sort((a, b) => b.time - a.time).splice(0, 12);
+
+    return result;
+  }
+
+  async fetchInvites(userId: number, ignore_numbers_ids: number[], size = 15) {
+    let mustNot: any = {
+      must_not: [
+        {
+          exists: {
+            field: 'on_app_id',
+          },
+        },
+        {
+          term: {
+            invited_users: userId,
+          },
+        },
+      ],
+    };
+
+    if (ignore_numbers_ids.length) {
+      mustNot.must_not.push({
+        terms: {
+          number: ignore_numbers_ids,
+        },
+      });
+    }
+
+    const result = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      runtime_mappings: {
+        freq: {
+          type: 'long',
+          script: {
+            source:
+              "if (doc.containsKey('from_user') && doc['from_user'].size() > 0) {emit(doc['from_user'].value.length() + 1);} else {emit(0);}",
+          },
+        },
+      },
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                from_user: userId,
+              },
+            },
+          ],
+          ...mustNot,
+        },
+      },
+      sort: [
+        {
+          freq: {
+            order: 'asc',
+          },
+        },
+      ],
+      size: size,
+      _source: ['number'],
+      fields: ['freq'],
+    });
+
+    // const result = await this.elasticsearchService.search({
+    //   index: ElasticSearchEnumValues.ci_idx,
+    //   size: size,
+    //   runtime_mappings: {
+    //     freq: {
+    //       type: 'long',
+    //       script: {
+    //         source: "emit(doc['from_users'].values.length)",
+    //       },
+    //     },
+    //   },
+    //   query: {
+    //     bool: {
+    //       must: [
+    //         {
+    //           term: {
+    //             on_app_id: null,
+    //           },
+    //         },
+    //         {
+    //           term: {
+    //             invited_users: userId,
+    //           },
+    //         },
+    //         {
+    //           term: {
+    //             from_user: userId,
+    //           },
+    //         },
+    //       ],
+    //       ...mustNot,
+    //     },
+    //   },
+    //   sort: [
+    //     {
+    //       freq: {
+    //         order: 'desc',
+    //       },
+    //     },
+    //   ],
+    //   _source: ['number', 'freq'],
+    // });
+
+    return result.hits.hits.map((hit) => ({
+      // @ts-ignore
+      number: hit._source.number,
+      // @ts-ignore
+      freq: hit._source.freq,
+    }));
+  }
+
+  async alreadyInvitedContacts(user_id: number) {
+    const data = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      size: 3,
+      _source: ['number'],
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                invited_users: user_id,
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    // @ts-ignore
+    return data.hits.hits.map((r) => r._source.number);
+  }
+
+  async profileSuggestion(
+    user_id: number,
+    exclude_list: number[],
+    feed_per_call: number,
+  ): Promise<number[]> {
+    const relations = await this.getAllRelations(user_id);
+
+    exclude_list = [...exclude_list, ...relations];
+
+    const data = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.user_idx,
+      _source: ['id'],
+      size: profileSuggestionTotalLen,
+      query: {
+        bool: {
+          must_not: [
+            {
+              terms: {
+                id: exclude_list,
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    // @ts-ignore
+    return data.hits.hits.map((r) => r._source.id);
   }
 }

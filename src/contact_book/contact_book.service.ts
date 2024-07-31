@@ -17,24 +17,35 @@ import { CacheHelperService } from '../cache_helper/cache_helper.service';
 import { getUniqueKeyForNMiliseconds } from '../utils/unique_key_for_n_seconds.util';
 import { ContactBookDataType } from './enums/contact_book.enum';
 import { SearchModule } from '../search/search.module';
-import {
-  SearchService,
-  friendsOfFriendsLength,
-  fromContactLength,
-  fromContactToInviteLength,
-  fromSchoolLength,
-} from '../search/search.service';
+import { SearchService } from '../search/search.service';
 import { UserService } from '../user/user.service';
 import { ERROR_MESSAGE } from '../utils/error_message.util';
 import { DataOptemizer } from '../contact_book_data/entities/data_optemizer.entity';
 import { initialsGenerator } from '../utils/initials_generator.util';
+import {
+  AppConstants,
+  friendsOfFriendsLength,
+  fromContactLength,
+  fromContactToInviteLength,
+  fromSchoolLength,
+  profileSuggestionSeeAllLimit,
+  profileSuggestionTotalLen,
+} from '../app.constants';
+import { paginationHandler } from '../utils/pagination_handler.util';
+import { nameFormatter } from '../utils/name_formatter.util';
+import { ElasticSearchEnumValues } from '../search/enums/search.enum';
+import { MainFeaturesEnum } from '../features/enums/features.enum';
+import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 
 export const inAppSuggestionsTitle = {
-  0: ['friends of friends', 'Friends of Friends'],
-  1: ['from school', 'From School'],
-  2: ['from contact', 'From Contact'],
-  3: ['contacts to invite', 'Invite Friends'],
+  0: ['pending friends'],
+  1: ['friends of friends', 'Friends of Friends'],
+  2: ['from school', 'From School'],
+  3: ['from contact', 'From Contact'],
+  4: ['contacts to invite', 'Invite Friends'],
 };
+
+export const inviteScreenLength = 15;
 
 @Injectable()
 export class ContactBookService {
@@ -90,48 +101,18 @@ export class ContactBookService {
 
     // suggestions generation
 
-    let result = {
-      '2 friends found': [
-        {
-          id: 1,
-          profile_pic: null,
-          initials: 'SS',
-          first_name: 'Samir',
-          last_name: 'Singh',
-          subtitle: '11 mutual friends',
-          tick: true,
-        },
-        {
-          id: 2,
-          profile_pic: null,
-          initials: 'S',
-          first_name: 'Samir',
-          last_name: null,
-          subtitle: '10 mutual friends',
-          tick: true,
-        },
-        {
-          id: 3,
-          profile_pic: null,
-          initials: 'A',
-          first_name: 'Aryan',
-          last_name: null,
-          subtitle: '5 mutual friends',
-          tick: true,
-        },
-        {
-          id: 4,
-          profile_pic: null,
-          initials: 'R',
-          first_name: 'Romil',
-          last_name: 'Singh',
-          subtitle: '1 mutual friends',
-          tick: true,
-        },
-      ],
-    };
+    const resultData = await this.inAppSuggestions(jwtDecoded.user_id, true);
+    let result = [];
 
-    return [];
+    Object.keys(resultData).map((r) => {
+      if (result[r] == null) {
+        result[r] = [];
+      }
+
+      result[r] = resultData[r].results;
+    });
+
+    return result;
   }
 
   async uploadContactHandler(data: { user_id: number; contact: string }) {
@@ -414,7 +395,11 @@ with
     }
   }
 
-  async inAppSuggestionsUserObjHandler(data: any[], type: 'user' | 'number') {
+  async inAppSuggestionsUserObjHandler(
+    data: any[],
+    type: 'user' | 'number',
+    defaultStatus = null,
+  ) {
     let result = [];
 
     if (!data.length) {
@@ -430,6 +415,7 @@ with
           let user = user_objs[r.user_id];
           result.push({
             id: user.id,
+            status: defaultStatus,
             profile_pic: user.profile_pic,
             first_name: user.first_name,
             last_name: user.last_name,
@@ -477,6 +463,7 @@ with
     data: any,
     type: 'user' | 'number',
     page_type: number,
+    defaultStatus = null,
   ) {
     if (data.length) {
       switch (type) {
@@ -487,7 +474,11 @@ with
             result[title]['pagination_result'] = friendsOfFriendsLength;
             result[title]['page_type'] = page_type;
             result[title]['results'] =
-              await this.inAppSuggestionsUserObjHandler(data, 'user');
+              await this.inAppSuggestionsUserObjHandler(
+                data,
+                'user',
+                defaultStatus,
+              );
           }
           break;
         case 'number':
@@ -507,58 +498,58 @@ with
     return result;
   }
 
-  async inAppSuggestions(jwtDecoded: jwtResponseInterface) {
+  async inAppSuggestions(user_id: number, remove_ci = false) {
     const result = {};
 
-    let [fof, from_school, from_contact, ci] = await Promise.all([
-      this.searchService.getFriendsOfFriendsUser(jwtDecoded.user_id),
+    let [pending_friends, fof, from_school, from_contact, ci] =
+      await Promise.all([
+        this.searchService.getTopPendingFriends(user_id, []),
 
-      this.searchService.getFromSchool(jwtDecoded.user_id, []),
+        this.searchService.getFriendsOfFriendsUser(user_id),
 
-      this.searchService.getFromContact(
-        jwtDecoded.user_id,
-        [jwtDecoded.user_id],
-        'on_app_id',
-      ),
+        this.searchService.getFromSchool(user_id, []),
 
-      this.searchService.getContactsToInvite(jwtDecoded.user_id, [], 'number'),
-    ]);
+        this.searchService.getFromContact(user_id, [user_id], 'on_app_id'),
+
+        this.searchService.getContactsToInvite(user_id, [], 'number'),
+      ]);
 
     let keys = [];
     let lists = [];
+    keys.push(this.cacheHelperService.pending_friends_data + user_id);
+    lists.push(pending_friends);
 
-    keys.push(this.cacheHelperService.fof_data + jwtDecoded.user_id);
+    keys.push(this.cacheHelperService.fof_data + user_id);
     lists.push(fof.map((r) => r.user_id));
 
-    keys.push(this.cacheHelperService.from_school_data + jwtDecoded.user_id);
+    keys.push(this.cacheHelperService.from_school_data + user_id);
     lists.push(from_school.map((r) => r.user_id));
 
-    keys.push(this.cacheHelperService.from_contact_data + jwtDecoded.user_id);
+    keys.push(this.cacheHelperService.from_contact_data + user_id);
     lists.push(from_contact.map((r) => r.user_id));
 
-    keys.push(
-      this.cacheHelperService.contact_to_invite_data + jwtDecoded.user_id,
-    );
+    keys.push(this.cacheHelperService.contact_to_invite_data + user_id);
     lists.push(ci.map((r) => r.number));
 
     await this.cacheHelperService.LpushBucnh(
       keys,
       lists,
-      [1, 2, 3, 4].map((r) => 3 * 60 * 60 * 1000),
+      [1, 2, 3, 4, 5].map((r) => 3 * 60 * 60 * 1000),
     );
 
     await this.inAppSuggestionsDataHandler(
       result,
       inAppSuggestionsTitle[0][inAppSuggestionsTitle[0].length - 1],
-      fof,
+      pending_friends,
       'user',
       0,
+      RelationsStatusEnum.pending,
     );
 
     await this.inAppSuggestionsDataHandler(
       result,
       inAppSuggestionsTitle[1][inAppSuggestionsTitle[1].length - 1],
-      from_school,
+      fof,
       'user',
       1,
     );
@@ -566,7 +557,7 @@ with
     await this.inAppSuggestionsDataHandler(
       result,
       inAppSuggestionsTitle[2][inAppSuggestionsTitle[2].length - 1],
-      from_contact,
+      from_school,
       'user',
       2,
     );
@@ -574,17 +565,29 @@ with
     await this.inAppSuggestionsDataHandler(
       result,
       inAppSuggestionsTitle[3][inAppSuggestionsTitle[3].length - 1],
-      ci,
-      'number',
+      from_contact,
+      'user',
       3,
     );
+
+    if (!remove_ci) {
+      await this.inAppSuggestionsDataHandler(
+        result,
+        inAppSuggestionsTitle[4][inAppSuggestionsTitle[4].length - 1],
+        ci,
+        'number',
+        4,
+      );
+    }
 
     let types = [];
     Object.keys(result).map((r) => {
       types.push(r);
     });
 
-    result[types[types.length - 1]]['continuous'] = true;
+    if (types.length) {
+      result[types[types.length - 1]]['continuous'] = true;
+    }
 
     return result;
   }
@@ -755,61 +758,13 @@ with
     return finalResultDict;
   }
 
-  async paginationHandler(
-    prev_ids: any[],
-    pagination_key: number,
-    total_len = friendsOfFriendsLength,
-  ) {
-    let to_fetch_old_ids = [];
-    let feed_per_call = total_len;
-    if (pagination_key) {
-      prev_ids = prev_ids.reverse();
-      let idx = prev_ids.findIndex((r) => r == pagination_key) + 1;
-      if (idx == 0) {
-        idx = prev_ids.length;
-        // if (!prev_ids?.length) {
-        //   idx = prev_ids.length;
-        // } else {
-        //   if (search_from === searchFromFunction.slick_user) {
-        //     idx = prev_ids.length;
-        //   } else if (search_from === searchFromFunction.os_user) {
-        //     return {
-        //       prev_ids,
-        //       to_fetch_old_ids: [],
-        //       pagination_key_returning: pagination_key,
-        //       feed_per_call,
-        //     };
-        //   } else {
-        //     throw new BadRequestException('invalid request');
-        //   }
-        // }
-      }
-
-      feed_per_call = Math.max(feed_per_call - (prev_ids.length - idx), 0);
-
-      to_fetch_old_ids = prev_ids.slice(idx, idx + (total_len - feed_per_call));
-      prev_ids = prev_ids.slice(0, idx);
-    }
-
-    return {
-      prev_ids,
-      to_fetch_old_ids,
-      pagination_key_returning: pagination_key,
-      feed_per_call,
-    };
-  }
-
   async inAppSuggestionsPaginationHelper(
     key: string,
     pagination_key: number,
     length: number,
   ) {
     let prev_ids = await this.cacheHelperService.Lrange(key, 0, -1);
-    let pagination_data = await this.paginationHandler(
-      prev_ids,
-      pagination_key,
-      length,
-    );
+    let pagination_data = paginationHandler(prev_ids, pagination_key, length);
 
     return pagination_data;
   }
@@ -829,6 +784,24 @@ with
     let data;
     switch (suggestionsPaginationDto.type) {
       case 0:
+        key = this.cacheHelperService.pending_friends_data + jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          friendsOfFriendsLength,
+        );
+        data = await this.searchService.getDirectFriends(
+          jwtDecoded.user_id,
+          RelationsStatusEnum.pending,
+          pagination_data.prev_ids,
+        );
+        result = await this.inAppSuggestionsUserObjHandler(
+          data,
+          'user',
+          RelationsStatusEnum.pending,
+        );
+        break;
+      case 1:
         key = this.cacheHelperService.fof_data + jwtDecoded.user_id;
         pagination_data = await this.inAppSuggestionsPaginationHelper(
           key,
@@ -841,7 +814,7 @@ with
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
         break;
-      case 1:
+      case 2:
         key = this.cacheHelperService.from_school_data + jwtDecoded.user_id;
         pagination_data = await this.inAppSuggestionsPaginationHelper(
           key,
@@ -854,7 +827,7 @@ with
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
         break;
-      case 2:
+      case 3:
         key = this.cacheHelperService.from_contact_data + jwtDecoded.user_id;
         pagination_data = await this.inAppSuggestionsPaginationHelper(
           key,
@@ -868,7 +841,7 @@ with
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
         break;
-      case 3:
+      case 4:
         key =
           this.cacheHelperService.contact_to_invite_data + jwtDecoded.user_id;
         pagination_data = await this.inAppSuggestionsPaginationHelper(
@@ -907,24 +880,286 @@ with
   }
 
   async profileSuggestion(
-    jwtDecoded: jwtResponseInterface,
+    self_user_id: number,
     profileSuggestionsDto: ProfileSuggestionsDto,
   ) {
-    let result = {
-      max_result_without_see_all: 5,
-      pagination_result: 15,
-      results: [
-        {
-          id: 1,
-          profile_pic: null,
-          first_name: 'test_1',
-          last_name: null,
-          initials: 't',
-          subtitle: 'CMS',
-        },
-      ],
+    const key =
+      this.cacheHelperService.profileScreenSuggestionPagination + self_user_id;
+
+    // other user id context
+    const { pagination_key, other_user_id } = profileSuggestionsDto;
+
+    console.log({ pagination_key });
+
+    let result: {
+      max_results: number;
+      not_showing_until?: number;
+      pagination_result: number;
+      results: {
+        id?: number;
+        title?: string;
+        initials?: string;
+        profile_pic?: string;
+        subtitle?: string;
+        is_crossable?: boolean;
+      }[];
+    } = {
+      max_results: profileSuggestionSeeAllLimit,
+      pagination_result: profileSuggestionTotalLen,
+      results: [],
     };
 
-    return { result };
+    const hideUntil = await this.cacheHelperService.redisFetch(
+      this.cacheHelperService.hideProfileSuggestions + self_user_id + 1,
+    );
+    if (hideUntil) {
+      result.not_showing_until = +hideUntil;
+      return result;
+    }
+    const paginationResult = await this.cacheHelperService.Lrange(key, 0, -1);
+
+    const { prev_ids, prev_idx_dict } = paginationHandler(
+      paginationResult,
+      pagination_key,
+      profileSuggestionTotalLen,
+    );
+
+    const searchResult = await this.searchService.profileSuggestion(
+      self_user_id,
+      prev_ids.map((r) => +r),
+      profileSuggestionTotalLen,
+    );
+
+    if (!searchResult.length) {
+      return result;
+    }
+
+    // @ts-ignore
+    const bulkUserData = await this.userService.findBulkOtherUsers(
+      searchResult,
+      false,
+    );
+
+    const new_ids = [];
+
+    searchResult.map((r) => {
+      if (bulkUserData[r]) {
+        result.results.push({
+          id: r,
+          initials: initialsGenerator(
+            bulkUserData[r].first_name,
+            bulkUserData[r].last_name,
+          ),
+          is_crossable: true,
+          title: nameFormatter(
+            bulkUserData[r].first_name,
+            bulkUserData[r].last_name,
+          ),
+          profile_pic: bulkUserData[r].profile_pic,
+          subtitle: bulkUserData[r].curr_pol.institution.name,
+        });
+      }
+
+      if (bulkUserData[r] != null && !prev_idx_dict[r]) {
+        new_ids.push(r);
+      }
+    });
+
+    if (!pagination_key) {
+      await this.cacheHelperService.keyDelete(key);
+    }
+
+    if (new_ids.length) {
+      await this.cacheHelperService.Lpush(
+        key,
+        new_ids,
+        AppConstants.paginationTtl,
+        true,
+      );
+    }
+
+    return result;
+  }
+
+  async bunchPhoneNumberData(number_id: number[]) {
+    if (number_id.length == 0) {
+      return {};
+    }
+    const numberData = await this.contactBookRepo.query(
+      `
+      select
+        pn.id,pn.number
+      from
+        phone_number pn
+      where
+        pn.id In (${number_id.map((r, idx) => `$${idx + 1}`)})
+      `,
+      number_id,
+    );
+
+    const numberDataDict = {};
+
+    numberData.map((r) => {
+      numberDataDict[r.id] = r.number;
+    });
+
+    return numberDataDict;
+  }
+
+  async getInviteSuggestion(user_id: number, pagination_key: number) {
+    const key = this.cacheHelperService.invitesPagination + user_id;
+    const paginationResult = await this.cacheHelperService.Lrange(key, 0, -1);
+
+    const result: {
+      total_result: number;
+      results: {
+        id?: number;
+        number?: number;
+      }[];
+    } = { total_result: inviteScreenLength, results: [] };
+
+    const { prev_ids, prev_idx_dict } = paginationHandler(
+      paginationResult,
+      pagination_key,
+      inviteScreenLength,
+    );
+
+    const inviteResult = await this.searchService.fetchInvites(
+      user_id,
+      prev_ids,
+      inviteScreenLength,
+    );
+
+    if (!inviteResult.length) {
+      return result;
+    }
+
+    if (!paginationResult) {
+      await this.cacheHelperService.keyDelete(key);
+    }
+    const new_ids = [];
+
+    const numberDataDict = await this.bunchPhoneNumberData(
+      inviteResult.map((r) => r.number),
+    );
+
+    inviteResult.map((r) => {
+      if (!prev_idx_dict[r.number] && numberDataDict[r.number])
+        new_ids.push(r.number);
+
+      if (numberDataDict[r.number]) {
+        result.results.push({
+          id: r.number,
+          number: numberDataDict[r.number],
+        });
+      }
+    });
+
+    await this.cacheHelperService.Lpush(
+      key,
+      new_ids,
+      AppConstants.paginationTtl,
+      true,
+    );
+
+    return result;
+  }
+
+  async invite(user_id: number, num_id: number) {
+    await this.contactBookRepo.manager.transaction(async (qq) => {
+      const result = await qq.query(
+        `
+      UPDATE
+        contact_book
+      set
+        invite_time = now()
+      where
+        contact_book.user_id = $1
+        and contact_book.phone_number_id = $2
+        RETURNING contact_book.phone_number_id
+        `,
+        [user_id, num_id],
+      );
+      if (result[0][0]?.phone_number_id) {
+        await qq.query(
+          `
+        UPDATE
+          user_master
+        set
+          invite_count = coalesce(invite_count, 0) + 1
+        where
+          id = $1
+          `,
+          [user_id],
+        );
+        await this.searchService.updateArray(
+          num_id,
+          [user_id],
+          'invited_users',
+          ElasticSearchEnumValues.ci_idx,
+          10,
+          true,
+        );
+      }
+    });
+  }
+
+  async inviteScreenData(user_id: number) {
+    const searchResult = await this.searchService.alreadyInvitedContacts(
+      user_id,
+    );
+
+    const numberDataDict = await this.bunchPhoneNumberData(searchResult);
+
+    const result = {
+      page_title: 'invite Friends',
+      total_invites: 3,
+      title1: 'yap works',
+      title_1_final_page: 'your friends have ',
+      title2: 'better with friends',
+      title_2_final_page: 'been invited.',
+      final_page_btn_txt: 'reveal full name',
+      share_text: 'hey checkout this app!',
+      subtitle: 'invite 3 friends',
+      profile_pic_empty_state_text: 'no friends invited yet',
+      search_text: 'search friends',
+      results: [],
+    };
+
+    searchResult.map((r) => {
+      if (numberDataDict[r]) {
+        result.results.push(numberDataDict[r]);
+      }
+    });
+
+    return result;
+  }
+
+  async hideProfileSuggestions(userId: number) {
+    console.log('call');
+    const untilMilis = (Math.random() * (2 * 60) + 30) * 60 * 10000;
+    const now = new Date();
+    const until = new Date(now.getTime() + untilMilis);
+    await this.cacheHelperService.redisAdd(
+      this.cacheHelperService.hideProfileSuggestions + userId,
+      until.getTime().toString(),
+      until.getTime(),
+    );
+
+    return { time: until.getTime().toString() };
+  }
+
+  async getProductSuggestedUsers(
+    user_id: number,
+    pagination_key: number,
+    type: MainFeaturesEnum,
+  ) {
+    const data = await this.profileSuggestion(user_id, {
+      other_user_id: user_id,
+      pagination_key: pagination_key,
+    });
+
+    console.log(data);
+    return data;
   }
 }

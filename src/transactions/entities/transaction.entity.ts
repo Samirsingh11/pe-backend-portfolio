@@ -3,10 +3,18 @@ import {
   Entity,
   JoinColumn,
   ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { User } from '../../user/entities/user.entity';
 import { TransactionPlan } from '../../transaction_plans/entities/transaction_plan.entity';
+import {
+  ProductTypeEnum,
+  TransactionStatusEnum,
+  TransactionTypeEnum,
+} from '../enums/transaction.enum';
+import { ExpiryPeriodTypeEnum } from '../../features/enums/features.enum';
+import { Invoices } from './invoices.entity';
 
 @Entity('transaction')
 export class Transaction {
@@ -23,12 +31,73 @@ export class Transaction {
   @Column({ nullable: false, type: 'int4' })
   transaction_plan_id: number;
 
+  @Column({ nullable: true, default: null, type: 'varchar', length: 150 })
+  paypal_ref_id: string;
+
   @ManyToOne(() => TransactionPlan)
   @JoinColumn({ name: 'transaction_plan_id' })
   transaction_plan: TransactionPlan;
 
-  @Column({ nullable: false })
+  @Column({
+    nullable: true,
+    default: TransactionStatusEnum.CREATED,
+    enum: TransactionStatusEnum,
+    enumName: 'transaction_status_enum',
+    type: 'enum',
+  })
+  transaction_status: TransactionStatusEnum;
+
+  @Column({ nullable: false, type: 'decimal' })
   amount: number;
 
-  //   @Column()
+  @Column({ nullable: true, type: 'decimal' })
+  discounted_amt: number;
+
+  @Column({ nullable: true, default: null })
+  count: number;
+
+  @Column({ nullable: true, default: null })
+  expiry_period: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    enum: ExpiryPeriodTypeEnum,
+    enumName: 'expiry_period_type_enum',
+    type: 'enum',
+  })
+  expiry_period_type: ExpiryPeriodTypeEnum;
+
+  @Column({
+    nullable: true,
+    default: TransactionTypeEnum.subscription,
+    type: 'enum',
+    enumName: 'transaction_type_enum',
+    enum: TransactionTypeEnum,
+  })
+  transaction_type: TransactionTypeEnum;
+
+  @Column({
+    nullable: true,
+    default: ProductTypeEnum.planTransaction,
+    type: 'enum',
+    enumName: 'product_type_enum',
+    enum: ProductTypeEnum,
+  })
+  product_type: ProductTypeEnum;
+
+  @OneToMany(() => Invoices, (invoice) => invoice.transaction_id)
+  invoices: Invoices[];
+
+  @Column({ nullable: true, default: null })
+  subscription_end_time: Date;
+
+  @Column({ nullable: true, default: null })
+  subscription_last_renew_time: Date;
+
+  @Column({ nullable: true, default: null })
+  transaction_success_time: Date;
+
+  @Column({ nullable: true, default: null })
+  creation_datetime: Date;
 }

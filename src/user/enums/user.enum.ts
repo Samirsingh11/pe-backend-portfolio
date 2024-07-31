@@ -7,9 +7,9 @@ export enum GenderEnum {
 export const GenderInboxTitle = (gender: GenderEnum) => {
   switch (gender) {
     case GenderEnum.male:
-      return 'a male';
+      return 'a boy';
     case GenderEnum.female:
-      return 'a female';
+      return 'a girl';
     case GenderEnum.nonbinary:
       return 'someone';
   }

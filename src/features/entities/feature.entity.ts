@@ -5,7 +5,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
-import { ExpiryPeriodTypeEnum } from '../enums/features.enum';
+import { ExpiryPeriodTypeEnum, MainFeaturesEnum } from '../enums/features.enum';
 import { ExpiryTypeEnum } from '../../transaction_plans/enum/transaction_plan.enum';
 
 @Entity()
@@ -27,6 +27,21 @@ export class Feature {
   @Column({ nullable: true, default: null })
   expiry_period: number;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: ExpiryPeriodTypeEnum,
+    enumName: 'expiry_period_type_enum',
+  })
   expiry_period_type: ExpiryPeriodTypeEnum;
+
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: MainFeaturesEnum,
+    enumName: 'main_features_enum',
+  })
+  feature_category: MainFeaturesEnum;
 }

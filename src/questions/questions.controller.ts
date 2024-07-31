@@ -11,6 +11,7 @@ import { QuestionsService } from './questions.service';
 import {
   AttemptQuestionDto,
   CreateQuestionDto,
+  GetQuestionsDto,
   MoreOptionsDto,
 } from './dto/create-question.dto';
 import { UpdateQuestionDto } from './dto/update-question.dto';
@@ -48,8 +49,11 @@ export class QuestionsController {
     );
   }
 
-  // @Post('sender_data')
-  // revealActivity(@JwtProcessed() jwtDecoded: jwtResponseInterface){
-  //   return this.questionsService.
-  // }
+  @Post('coin_question')
+  async coinQuestion(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() getQuestionsDto: GetQuestionsDto,
+  ) {
+    return this.questionsService.getProductQuestion(1);
+  }
 }

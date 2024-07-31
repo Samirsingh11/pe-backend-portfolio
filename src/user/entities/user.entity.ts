@@ -17,7 +17,7 @@ import { location } from '../../location/entities/location.entity';
 @Entity('user_master')
 export class User {
   // id (int) -> 4 bytes
-  @PrimaryGeneratedColumn('increment')
+  @PrimaryGeneratedColumn('increment', { type: 'int4' })
   id: number;
 
   // first_ name (VARCHAR(30)) -> 31 bytes
@@ -170,8 +170,17 @@ export class User {
   @JoinColumn({ name: 'curr_pol_id' })
   curr_pol?: PhaseOfLife;
 
+  @Column({ nullable: true, default: null })
+  insti_change_count: number;
+
+  @Column({ nullable: true, default: null })
+  grade_change_count: number;
+
   @Column({ nullable: true, default: null, type: 'varchar', length: 10 })
   app_version?: string;
+
+  @Column({ nullable: true, default: null })
+  invite_count: number;
 
   // create_datetime -> 8 bytes
   @CreateDateColumn()

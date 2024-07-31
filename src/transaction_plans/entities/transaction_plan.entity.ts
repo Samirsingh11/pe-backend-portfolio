@@ -1,8 +1,10 @@
 import {
   Column,
   Entity,
+  JoinColumn,
   JoinTable,
   ManyToMany,
+  ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
 } from 'typeorm';
@@ -21,6 +23,9 @@ export class TransactionPlan {
 
   @Column({ nullable: false, type: 'varchar', length: 100 })
   product_name: string;
+
+  @Column({ nullable: true, default: null })
+  title_img: string;
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 200 })
   desc: string;
@@ -43,12 +48,25 @@ export class TransactionPlan {
   })
   product_type: ProductTypeEnum;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    enum: ExpiryTypeEnum,
+    type: 'enum',
+    enumName: 'expiry_type_enum',
+  })
   transaction_expiry_type: ExpiryTypeEnum;
 
   @ManyToMany(() => Feature)
   @JoinTable()
   products: Feature[];
+
+  @Column({ nullable: false })
+  main_feature_id: number;
+
+  @ManyToOne(() => Feature)
+  @JoinColumn({ name: 'main_feature_id' })
+  main_feature: Feature;
 
   @Column({ nullable: true, default: null })
   count: number;
@@ -56,7 +74,13 @@ export class TransactionPlan {
   @Column({ nullable: true, default: null })
   expiry_period: number;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: ExpiryPeriodTypeEnum,
+    enumName: 'expiry_period_type_enum',
+  })
   expiry_period_type: ExpiryPeriodTypeEnum;
 
   @Column('int', { array: true, nullable: false, default: [] })
@@ -74,4 +98,13 @@ export class TransactionPlan {
 
   @Column({ nullable: true, default: null })
   inactive: boolean;
+
+  @Column({ nullable: true, default: null })
+  creation_datetime: Date;
+
+  @Column('varchar', { array: true, nullable: false, default: [] })
+  paypal_plans: string[];
+
+  @Column({ nullable: true, default: null, type: 'varchar', length: 100 })
+  paypal_plan_id: string;
 }

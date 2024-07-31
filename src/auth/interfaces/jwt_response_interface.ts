@@ -8,10 +8,12 @@ export interface AuthInfoInterface {
   a_token?: string;
   r_token?: string;
   onboarding?: boolean;
+  creation_datetime?: Date;
 }
 
 export interface jwtResponseInterface {
   user_id: number;
   role: Role;
   user: AuthInfoInterface;
+  is_new_user: boolean;
 }

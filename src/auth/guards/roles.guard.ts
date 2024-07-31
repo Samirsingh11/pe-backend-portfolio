@@ -28,7 +28,7 @@ export class RolesGuard implements CanActivate {
       FeatureVersionsCheckEnum[]
     >(VERSION_CHECK_KEY, [context.getHandler(), context.getClass()]);
 
-    if (configService.getValue('ENV') == 'dev') {
+    if (configService.getValue('ENV') == 'prod') {
       console.log(context.getHandler(), context.getClass());
     }
 

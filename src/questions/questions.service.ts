@@ -34,6 +34,9 @@ import { initialsGenerator } from '../utils/initials_generator.util';
 import { shuffle } from '../utils/shuffle_arr.util';
 import { ActivtiesActionTypeEnum } from '../activity/enums/activity.enum';
 import { AllEmojis } from './constants/questions.constants';
+import { ElasticSearchEnumValues } from '../search/enums/search.enum';
+import { getProductQuestion } from '../app.constants';
+import { ImagekitCustomTransformer } from '../utils/imagekitCustomTransformer.util';
 
 interface NextPollResponseType {
   id: number;
@@ -235,7 +238,7 @@ where
     [user_data_dict, contact_data_dict, influencer_data_dict] =
       await Promise.all([
         // undo this deleted should not come
-        this.userService.findBulkOtherUsers(user_ids, true, false),
+        this.userService.findBulkOtherUsers(user_ids, false, false),
         this.contactBookService.bunchNumberIdDetailsFormatted(
           contact_ids,
           user_id,
@@ -1279,13 +1282,23 @@ where
   ) {
     const { activity_id, option_id } = attemptQuestionDto;
 
+    let nextPollIn;
+    let coins = 0;
+
     await this.questionsRepo.manager.transaction(async (qq) => {
       let result = (
         await qq.query(
           `
  WITH
   curr_ord AS (
-    SELECT coalesce(shuffle_count,0) as shuffle_count FROM activity aa WHERE aa.id = $1
+    SELECT
+  coalesce(shuffle_count, 0) as shuffle_count,
+  qq.genre as genre
+FROM
+  activity aa
+  inner join question qq on qq.id = aa.question_id
+WHERE
+  aa.id = $1
   ),
   dd AS (
     UPDATE activities_options
@@ -1300,12 +1313,28 @@ where
         )
       )
     RETURNING activities_options.id
+  ),
+  pn_id as (
+    select
+      CASE
+        WHEN um.id is not null THEN um.phone_number_id
+        else cb.phone_number_id
+      end as number_id,
+      um2.phone_number_id as self_user_pn_id,
+      um.id as other_user_id
+    from
+      activities_options ao
+      left join contact_book cb on cb.id = ao.contact_id
+      left join user_master um on um.id = ao.user_id
+      left join user_master um2 on um2.id = $4
+    where
+      ao.id = $2
   )
 UPDATE activity
 SET selection_time = NOW(),
     action = $3
 WHERE activity.id = $1
-RETURNING (SELECT * FROM dd) AS activities_options_id;
+RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn_id) as other_user_pn_id,(select self_user_pn_id from pn_id) as self_user_pn_id,(select other_user_id from pn_id) as other_user_id, (select genre from curr_ord) as q_type,selection_time,question_id;
 
         `,
           [
@@ -1314,6 +1343,7 @@ RETURNING (SELECT * FROM dd) AS activities_options_id;
             option_id
               ? ActivtiesActionTypeEnum.ATTEMPTED
               : ActivtiesActionTypeEnum.SKIPPED,
+            user_id,
           ],
         )
       )[0]?.[0];
@@ -1336,19 +1366,78 @@ RETURNING (SELECT * FROM dd) AS activities_options_id;
         this.cacheHelperService.pendingQuestionsList + user_id,
       );
 
+      coins = (12 - members) * 2;
+
       if (members == 0) {
-        await qq.query(
-          `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1`,
-          [user_id],
+        nextPollIn = (
+          await qq.query(
+            `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
+            [user_id],
+          )
+        )[0]?.next_polls_in;
+      }
+      if (result.other_user_pn_id) {
+        const document = {
+          id: activity_id,
+          selected_user_id: result.other_user_id,
+          selected_number_id: result.other_user_pn_id,
+          from_user_id: user_id,
+          from_number_id: result.self_user_pn_id,
+          type: result.q_type,
+          activity_id: activity_id,
+          question_id: result.question_id,
+          selected_time: new Date(result.selection_time).getTime(),
+        };
+        await this.searchService.indexDocument(
+          document,
+          ElasticSearchEnumValues.activity_idx,
         );
       }
     });
+
+    return { coins: coins, next_poll_in: new Date(nextPollIn).getTime() };
     //  notif and other
   }
 
-  async revealActivity(
-    activityId: number,
-    userId: number,
-    type: ActivityRevealType,
-  ) {}
+  async getProductQuestion(user_id: number) {
+    const question = await this.questionsRepo.query(`
+      select
+        qq.id,
+        qq.prompt,
+        qq.emoji,
+        qq.image_url
+      from
+        question qq
+      order by
+        random()
+      limit
+        ${getProductQuestion};
+    `);
+
+    const result: {
+      max_result: number;
+      questions: {
+        id?: number;
+        prompt?: string;
+        emoji?: string;
+        img_url?: string;
+        total_options: number;
+      }[];
+    } = {
+      max_result: getProductQuestion,
+      questions: [],
+    };
+
+    question.map((r) => {
+      result.questions.push({
+        id: r.id,
+        emoji: r.emoji,
+        img_url: ImagekitCustomTransformer(r.image_url, {}),
+        prompt: r.prompt,
+        total_options: 4,
+      });
+    });
+
+    return result;
+  }
 }

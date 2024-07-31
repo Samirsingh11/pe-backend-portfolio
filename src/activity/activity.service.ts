@@ -30,9 +30,16 @@ import { QuestionsService } from '../questions/questions.service';
 import { UserService } from '../user/user.service';
 import { initialsGenerator } from '../utils/initials_generator.util';
 import { AllEmojis } from '../questions/constants/questions.constants';
+import { ActivityRevealType } from '../questions/enums/questions.enum';
+import { UserProductRelation } from '../user_product_relations/entities/user_product_relation.entity';
+import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
+import { MainFeaturesEnum } from '../features/enums/features.enum';
+import { User } from '../user/entities/user.entity';
+import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import { oneDayMilis } from '../utils/expiry_time.util';
 
 const totalInboxLen = 15;
-const totalInboxFriendsLen = 12;
+const totalInboxFriendsLen = 10;
 
 @Injectable()
 export class ActivityService {
@@ -48,6 +55,12 @@ export class ActivityService {
 
     @Inject(forwardRef(() => UserService))
     private readonly userService: UserService,
+
+    @Inject(forwardRef(() => CacheHelperService))
+    private readonly cacheHelperService: CacheHelperService,
+
+    @Inject(forwardRef(() => UserProductRelationsService))
+    private readonly userProductRelationsService: UserProductRelationsService,
   ) {}
 
   inboxTitleGenerator(gender: GenderEnum, gradeStatus: GradeStatusEnum) {
@@ -121,6 +134,282 @@ export class ActivityService {
     });
 
     return response;
+  }
+
+  async lastActivityTime(user_id: number) {
+    let data = await this.cacheHelperService.redisFetch(
+      this.cacheHelperService.lastActivityFetchTime + user_id,
+    );
+
+    if (!data) {
+      const qrData = (
+        await this.activityRepo.query(
+          `
+      select
+        last_activity_fetch_time
+      from
+        phone_number pn
+        inner join user_master um on um.phone_number_id = pn.id and um.id=$1
+        `,
+          [user_id],
+        )
+      )[0];
+
+      if (!qrData?.last_activity_fetch_time) {
+        return null;
+      }
+
+      data = qrData.last_activity_fetch_time;
+
+      await this.cacheHelperService.redisAdd(
+        this.cacheHelperService.lastActivityFetchTime + user_id,
+        new Date(qrData.last_activity_fetch_time).toISOString(),
+        oneDayMilis,
+      );
+    }
+
+    return data;
+  }
+  async setLastActivityFetchTime(user_id: number, time: Date) {
+    await this.cacheHelperService.redisAdd(
+      this.cacheHelperService.lastActivityFetchTime + user_id,
+      time.toISOString(),
+      oneDayMilis,
+    );
+
+    await this.activityRepo.query(
+      `
+      UPDATE
+        phone_number
+      set
+        last_activity_fetch_time = $2
+      where
+        id = (
+          select
+            id
+          from
+            user_master um
+          where
+            um.id = $1
+        )
+      `,
+      [user_id, time],
+    );
+  }
+
+  async mainFeed(
+    user_id: number,
+    inboxFriendsPagination: InboxFriendsPagination,
+  ) {
+    const { pagination_key } = inboxFriendsPagination;
+    const results: {
+      total_results?: number;
+      results?: [
+        {
+          id: number;
+          title?: string;
+          sub_title?: string;
+          hint_text?: string;
+          hint_text_gender?: GenderEnum;
+          type?: 'notif' | 'activity';
+          user_ids?: number[];
+          names?: string[];
+          seen?: boolean;
+          main_text_settings?: any;
+          notif_title?: any;
+          profile_pics?: string[];
+          initials?: string[];
+          defaultIconName?: string;
+          creation_datetime?: Date;
+        }?,
+      ];
+    } = { total_results: totalInboxFriendsLen, results: [] };
+
+    const feed = await this.searchService.activityFeed(
+      user_id,
+      inboxFriendsPagination.pagination_key,
+      totalInboxFriendsLen,
+    );
+
+    const activity_ids = [];
+    const notif_ids = [];
+
+    if (!feed.length) {
+      return results;
+    }
+
+    let lastFeedFetchTimeStr = await this.lastActivityTime(user_id);
+    let lastFeedFetchTime = lastFeedFetchTimeStr
+      ? new Date(lastFeedFetchTimeStr).getTime()
+      : null;
+
+    feed.map((r) => {
+      if (r.type == 'activity') {
+        activity_ids.push(r.id);
+      } else {
+        notif_ids.push(r.id);
+      }
+    });
+
+    const feedIdToDataDict = {};
+    const notifIdToDataDict = {};
+
+    if (activity_ids.length) {
+      const feedData = await this.activityRepo.query(
+        `
+      select
+        aa.id,
+        aa.selection_time,
+        um.gender as attempter_gender,
+        selected_um.id as selected_u_id,
+        selected_um.first_name as selected_u_first_name,
+        selected_um.last_name as selected_u_last_name,
+        pol.grade_status,
+        qq.prompt
+      from
+        activity aa
+        inner join question qq on qq.id=aa.question_id
+        inner join user_master um on um.id = aa.attempter_user_id
+        inner join activities_options ao on ao.activity_id = aa.id
+        and ao.selected is true
+        inner join user_master selected_um on selected_um.id=ao.user_id
+        inner join phase_of_life pol on pol.id=um.curr_pol_id
+      where
+        aa.id In (${activity_ids.map((r, idx) => `$${idx + 1}`)})
+        `,
+        activity_ids,
+      );
+
+      feedData.map((r) => {
+        feedIdToDataDict[r.id] = r;
+      });
+    }
+    if (notif_ids.length) {
+      const notifData = await this.activityRepo.query(
+        `
+      select
+        fns.id,
+        fns.text,
+        fn.creation_datetime,
+        um.id as um_id,
+        um.first_name,
+        um.last_name
+      from
+        feed_notif fn
+        inner join feed_notif_single fns on fns.id = fn.feed_notif_single_id
+        inner join feed_notif_single_affiliated_users_user_master fnsa on fnsa."feedNotifSingleId" = fns.id
+        inner join user_master um on um.id = fnsa."userMasterId"
+      where
+        fn.id In (${notif_ids.map((r, idx) => `$${idx + 1}`)})
+        `,
+        notif_ids,
+      );
+
+      notifData.map((r) => {
+        notifIdToDataDict[r.id] = {
+          id: r.id,
+          creation_datetime: r.creation_datetime,
+          text: r.text,
+          ids: [...(notifIdToDataDict[r.id]?.ids || []), r.um_id],
+          names: [
+            ...(notifIdToDataDict[r.id]?.names || []),
+            nameFormatter(r.first_name, r.last_name),
+          ],
+        };
+      });
+    }
+
+    feed.map((r) => {
+      if (r.type == 'activity') {
+        console.log(
+          lastFeedFetchTime,
+          new Date(feedIdToDataDict[r.id].selection_time).getTime(),
+        );
+        results.results.push({
+          id: Math.floor(Math.random() * 10000) + r.id,
+          creation_datetime: feedIdToDataDict[r.id].selection_time,
+          hint_text: this.inboxTitleGenerator(
+            feedIdToDataDict[r.id].attempter_gender,
+            feedIdToDataDict[r.id].grade_status,
+          ),
+          hint_text_gender: feedIdToDataDict[r.id].attempter_gender,
+          initials: [
+            initialsGenerator(
+              feedIdToDataDict[r.id].selected_u_first_name,
+              feedIdToDataDict[r.id].selected_u_last_name,
+            ),
+          ],
+          names: [
+            nameFormatter(
+              feedIdToDataDict[r.id].selected_u_first_name,
+              feedIdToDataDict[r.id].selected_u_last_name,
+            ),
+          ],
+          seen:
+            new Date(feedIdToDataDict[r.id].selection_time).getTime() >
+            lastFeedFetchTime,
+          sub_title: feedIdToDataDict[r.id].prompt,
+          title: `{0} received`,
+          type: 'activity',
+          user_ids: [feedIdToDataDict[r.id].selected_u_id],
+        });
+      } else {
+        console.log(
+          lastFeedFetchTime,
+          new Date(notifIdToDataDict[r.id].creation_datetime).getTime(),
+        );
+        results.results.push({
+          id: Math.floor(Math.random() * 10000) + r.id,
+          creation_datetime: notifIdToDataDict[r.id].creation_datetime,
+          hint_text: null,
+          hint_text_gender: null,
+          names: notifIdToDataDict[r.id].names,
+          seen:
+            new Date(notifIdToDataDict[r.id].creation_datetime).getTime() >
+            lastFeedFetchTime,
+          sub_title: null,
+          title: notifIdToDataDict[r.id].text,
+          type: 'notif',
+          user_ids: notifIdToDataDict[r.id].ids,
+
+          main_text_settings: {
+            max_lines: 3,
+            overflow: 'ellipsis',
+          },
+          notif_title: [
+            {
+              text: '{0}, {1}',
+              color: '171717',
+              opacity: 1,
+              'font-size': '16',
+              'font-weight': '500',
+              height: 1.2,
+            },
+            {
+              text: '\nand 13 others ',
+              color: '717171',
+              'font-size': '16',
+              'font-weight': '400',
+              height: 1.2,
+            },
+            {
+              text: 'joined your school',
+              color: '717171',
+              'font-size': '16',
+              'font-weight': '400',
+              height: 1.2,
+            },
+          ],
+        });
+      }
+    });
+
+    if (!pagination_key) {
+      await this.setLastActivityFetchTime(user_id, new Date(feed[0]?.time));
+    }
+
+    console.log(results.results);
+    return results;
   }
 
   async friends(
@@ -200,7 +489,7 @@ export class ActivityService {
 
      limit ${totalInboxFriendsLen}
       `,
-      ...direct_friends,
+      ...(direct_friends as any[]),
     );
 
     data.map((r) => {
@@ -228,8 +517,10 @@ export class ActivityService {
     let response: {
       id?: number;
       prompt?: string;
+      attempter_gender?: number;
       title?: string;
       image_url?: string;
+      to_invite?: boolean;
       options?: {
         id?: number;
         type?: OptionTypeEnum;
@@ -246,9 +537,8 @@ export class ActivityService {
     } = {
       options: [],
     };
-    user_id = 52;
 
-    const data = await this.activityRepo.query(
+    let data = await this.activityRepo.query(
       `
         select
       aa.id,
@@ -257,6 +547,7 @@ export class ActivityService {
       aa.name_revealed,
       aa.hint_revealed,
       aa.is_anon,
+      aa.has_not_seen,
       aa.attempter_user_id,
       ao.id as opt_id, ao.option_type,
       ao.order,
@@ -280,11 +571,20 @@ export class ActivityService {
     where
        aa.id = $2
       `,
-      [user_id, getPollDataDto.activity_id],
+      [user_id, activity_id],
     );
 
     if (!data.length || data.length != 4) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
+
+    data = data.sort((a, b) => a.order - b.order);
+
+    if (data[0].has_not_seen) {
+      await this.activityRepo.query(
+        `UPDATE activity set has_not_seen=null where id=$1`,
+        [getPollDataDto.activity_id],
+      );
     }
 
     let userIdsTofetchDataForSet = new Set();
@@ -335,6 +635,8 @@ export class ActivityService {
                 .grade_status,
             )
           : 'from Someone',
+        to_invite: true,
+        attempter_gender: user_data_dict[singleData.attempter_user_id].gender,
         from_anon: singleData.is_anon,
         hint_revealed: singleData.hint_revealed
           ? user_data_dict[singleData.attempter_user_id]?.first_name?.[0]
@@ -342,8 +644,8 @@ export class ActivityService {
         name_revealed: user_data_dict[singleData.attempter_user_id].id,
         prompt: singleData.prompt,
         selected_idx: singleData.selected
-          ? singleData.order % 4
-          : singleData.selected_idx,
+          ? (singleData.order - 1) % 4
+          : response.selected_idx,
         options: [...(response?.options || [])],
         attempter_not_active: attempterDelete,
       };
@@ -381,10 +683,97 @@ export class ActivityService {
             user_data_dict[mapId]?.first_name,
             user_data_dict[mapId]?.last_name,
           ) || influencer_data_dict[mapId]?.name,
-        type: singleData.option_type,
+        type:
+          user_data_dict[mapId] == null
+            ? OptionTypeEnum.CONTACT
+            : singleData.option_type,
       });
     }
 
     return response;
+  }
+
+  async revealActivity(
+    activityId: number,
+    userId: number,
+    type: ActivityRevealType,
+  ) {
+    const productCategory =
+      type == ActivityRevealType.hintReveal
+        ? MainFeaturesEnum.hint
+        : MainFeaturesEnum.reveal;
+
+    const result: { intials?: string; user?: Partial<User> } = {};
+
+    await this.activityRepo.manager.transaction(async (qq) => {
+      const qryRes = (
+        await this.activityRepo.query(
+          `
+      select
+        aa.id,
+        aa.is_anon,
+        um.first_name,
+        um.id as usr_id
+      from
+        activity aa
+        inner join activities_options ao on ao.activity_id = aa.id
+        and ao.user_id = $2
+        and ao.selected is true
+        left join user_master um on um.id = aa.attempter_user_id and um.is_deactivated is not true and um.is_banned is not true
+      where
+        aa.id = $1
+            `,
+          [activityId, userId],
+        )
+      )[0];
+
+      if (!qryRes?.id) {
+        throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+      }
+
+      // we can ask user to invite this user, or we can invite this user using the user's name?
+      if (!qryRes.usr_id) {
+        throw new BadRequestException(ERROR_MESSAGE.user_not_found);
+      }
+
+      if (qryRes.is_anon) {
+        const currentFeatures =
+          await this.userProductRelationsService.fetchCurrentProducts(
+            userId,
+            MainFeaturesEnum.premium,
+          );
+
+        if (!currentFeatures[MainFeaturesEnum.premium]) {
+          throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+        }
+      }
+
+      await qq.query(
+        `UPDATE activity set ${
+          type == ActivityRevealType.hintReveal
+            ? `hint_revealed=true`
+            : `name_revealed=true`
+        }  where id=$1`,
+        [activityId],
+      );
+
+      await this.userProductRelationsService.productHandler(
+        productCategory,
+        userId,
+        1,
+        qq,
+      );
+
+      if (type == ActivityRevealType.hintReveal) {
+        result.intials = qryRes.first_name[0].toUpperCase();
+      } else {
+        result.user = await this.userService.findFriendUser(
+          qryRes.usr_id,
+          true,
+        );
+      }
+    });
+
+    return result;
   }
 }

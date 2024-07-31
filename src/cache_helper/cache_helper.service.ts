@@ -24,6 +24,7 @@ export class CacheHelperService {
   public contacts_worker_ss = 'contacts_worker_ss';
   public contacts_data_u = 'contacts_data_u_';
   public deleteRelationEsWorker = 'delete_relation_es_worker';
+  public pending_friends_data = 'pending_friends_data_';
   public fof_data = 'fof_data_';
   public from_school_data = 'fs_data_';
   public from_contact_data = 'fc_data_';
@@ -33,6 +34,12 @@ export class CacheHelperService {
   public numberIdToTokensMap = 'number_id_to_tokens_map_';
   public pendingQuestionsList = 'pending_questions_list_';
   public instiSearchList = 'insti_search_list_';
+  public top_yaps = 'top_yaps_';
+  public lastActivityFetchTime = 'last_activity_fetch_time-';
+  public invitesPagination = 'invites_pagination_';
+  public profileScreenSuggestionPagination = 'profile_screen_pagination-';
+  public hideProfileSuggestions = 'hideProfileSuggestions_';
+  public processingTransaction = 'processing_transaction_';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {
@@ -156,8 +163,10 @@ export class CacheHelperService {
   async LpushBucnh(keys: string[], lists: any[][], ttls: number[]) {
     const pipeline = this.cacheManager.pipeline();
     keys.forEach((key, idx) => {
-      pipeline.lpush(key, ...lists[idx]);
-      if (ttls[idx]) pipeline.expire(key, ttls[idx]);
+      if (lists[idx]?.length) {
+        pipeline.lpush(key, ...lists[idx]);
+        if (ttls[idx]) pipeline.expire(key, ttls[idx]);
+      }
     });
     await pipeline.exec();
   }
@@ -205,5 +214,9 @@ export class CacheHelperService {
       await this.cacheManager.lpush(key, ...items);
       await this.cacheManager.expire(key, ttl);
     }
+  }
+
+  async incrBy(key: string, incr_by = 1) {
+    return await this.cacheManager.incrby(key, incr_by);
   }
 }

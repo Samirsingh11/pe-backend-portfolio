@@ -45,5 +45,8 @@ export class ContactBook {
   creation_datetime: Date;
 
   @Column({ nullable: true, default: null })
+  invite_time: Date;
+
+  @Column({ nullable: true, default: null })
   inactive_time: Date;
 }

@@ -11,6 +11,7 @@ import { UserService } from './user.service';
 import { PhaseOfLifeDto, UpdateUserDto } from './dto/update-user.dto';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
+import { GetYapsDto } from './dto/create-user.dto';
 
 @Controller('user')
 export class UserController {
@@ -45,5 +46,16 @@ export class UserController {
   @Get('deactivate_acc')
   deactivateAccount(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
     this.userService.deactivateAccount(jwtDecoded.user_id);
+  }
+
+  @Post('yaps')
+  getYaps(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() getYapsDto: GetYapsDto,
+  ) {
+    return this.userService.getYaps(
+      getYapsDto.user_id || jwtDecoded.user_id,
+      jwtDecoded.is_new_user,
+    );
   }
 }

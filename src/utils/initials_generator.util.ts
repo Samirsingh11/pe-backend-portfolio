@@ -3,7 +3,6 @@ export const initialsGenerator = (
   last_name?: string,
   full_name?: string,
 ) => {
-  console.log(first_name, last_name);
   if (full_name) {
     first_name = full_name.split(' ')[0];
     last_name = full_name.split(' ')[1];

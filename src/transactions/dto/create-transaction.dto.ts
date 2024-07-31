@@ -1,1 +1,25 @@
-export class CreateTransactionDto {}
+import { IsNotEmpty, IsNumber, IsOptional } from 'class-validator';
+
+export class CreateTransactionDto {
+  @IsNumber()
+  @IsNotEmpty()
+  transaction_plan_id: number;
+
+  @IsNumber()
+  @IsNotEmpty()
+  amount: number;
+
+  @IsNumber()
+  @IsOptional()
+  target_user_id: number;
+
+  @IsNumber()
+  @IsOptional()
+  question_id: number;
+}
+
+export class VerifyPaymentDto {
+  @IsNumber()
+  @IsNotEmpty()
+  id: number;
+}

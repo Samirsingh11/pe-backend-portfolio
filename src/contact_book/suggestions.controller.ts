@@ -3,6 +3,9 @@ import { ContactBookService } from './contact_book.service';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import {
+  GetInviteDto,
+  InviteUserDto,
+  ProductSuggestions,
   ProfileSuggestionsDto,
   SuggestionsPaginationDto,
 } from './dto/create-contact_book.dto';
@@ -13,7 +16,7 @@ export class suggestionsController {
 
   @Post('add_friends')
   suggestions(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.contactBookService.inAppSuggestions(jwtDecoded);
+    return this.contactBookService.inAppSuggestions(jwtDecoded.user_id);
   }
 
   @Post('add_friends/pagination')
@@ -33,8 +36,49 @@ export class suggestionsController {
     @Body() profileSuggestionsDto: ProfileSuggestionsDto,
   ) {
     return this.contactBookService.profileSuggestion(
-      jwtDecoded,
+      jwtDecoded.user_id,
       profileSuggestionsDto,
+    );
+  }
+
+  @Post('invite')
+  getInvites(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() getInviteDto: GetInviteDto,
+  ) {
+    return this.contactBookService.getInviteSuggestion(
+      jwtDecoded.user_id,
+      getInviteDto.pagination_key,
+    );
+  }
+
+  @Post('invite_num')
+  inviteNumber(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() inviteUserDto: InviteUserDto,
+  ) {
+    return this.contactBookService.invite(jwtDecoded.user_id, inviteUserDto.id);
+  }
+
+  @Get('invite_screen_data')
+  getInviteScreenData(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.contactBookService.inviteScreenData(jwtDecoded.user_id);
+  }
+
+  @Get('hide_suggestions')
+  async hideSuggestions(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.contactBookService.hideProfileSuggestions(jwtDecoded.user_id);
+  }
+
+  @Post('product_suggestion')
+  productSuggestions(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() productSuggestions: ProductSuggestions,
+  ) {
+    return this.contactBookService.getProductSuggestedUsers(
+      jwtDecoded.user_id,
+      productSuggestions.pagination_key,
+      productSuggestions.type,
     );
   }
 }

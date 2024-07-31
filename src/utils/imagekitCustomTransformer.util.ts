@@ -56,60 +56,40 @@ const ImagekitCustomExpiry = (
     data = data + 'ik-t=' + expiryTimestamp + '&';
   }
   data = data + 'ik-s=' + signature;
+
+  console.log({ data });
   return data;
 };
 
-const jiffsBucket: string = configService.getValue('IMAGE_KIT_URL_ENDPOINT');
-const mainBucket: string = configService.getValue(
-  'IMAGE_KIT_MAIN_BUCKET_URL_ENDPOINT',
-);
-const discoveryBucket: string = configService.getValue(
-  'IMAGE_KIT_DISCOVERY_URL_ENDPOINT',
-);
-const osBucket: string = configService.getValue('IMAGE_KIT_OS_URL_ENDPOINT');
-const assetBucket: string = configService.getValue(
-  'IMAGE_KIT_ASSET_BUCKET_URL_ENDPOINT',
-);
-
-const notesBukcet: string = configService.getValue(
-  'IMAGE_KIT_MAIN_BUCKET_URL_ENDPOINT',
+const imagekitYapEndpoint: string = configService.getValue(
+  'IMAGE_KIT_YAP_ENDPOINT',
 );
 
 export enum BaseUrlEnum {
-  JIFFS_BUCKET,
-  MAIN_BUCKET,
-  DISCOVERY_BUCKET,
-  OS_BUCKET,
-  ASSET_BUCKET,
-  NOTES_BUCKET,
+  YAP_MAIN_BUCKET,
 }
 export const getBucketNameFromBaseUrlEnum = (baseUrlEnum: BaseUrlEnum) => {
-  if (baseUrlEnum === BaseUrlEnum.DISCOVERY_BUCKET) {
-    return configService.getValue('GCS_DISCOVERY_BUCKET_NAME');
-  } else if (baseUrlEnum === BaseUrlEnum.JIFFS_BUCKET) {
-    return configService.getValue('GCS_JIFFS_BUCKET_NAME');
-  } else if (baseUrlEnum === BaseUrlEnum.MAIN_BUCKET) {
-    return configService.getValue('GCS_MAIN_BUCKET_NAME');
-  } else if (baseUrlEnum === BaseUrlEnum.OS_BUCKET) {
-    return configService.getValue('GCS_FEED_BUCKET_NAME');
-  } else if (baseUrlEnum === BaseUrlEnum.NOTES_BUCKET) {
-    return configService.getValue('GCS_NOTES_BUCKET');
+  if (baseUrlEnum === BaseUrlEnum.YAP_MAIN_BUCKET) {
+    return configService.getValue('IMAGE_KIT_YAP_ENDPOINT');
   }
 };
 
 export const ImagekitCustomTransformer = (path: string, configs: {}) => {
-  let base_url;
+  let base_url = getBucketNameFromBaseUrlEnum(BaseUrlEnum.YAP_MAIN_BUCKET);
   let data;
 
   if (!path) {
     return null;
   }
 
+  if (path.includes('ik-t')) {
+    return path;
+  }
+
   data = imageKitInstanceMainBucket.url({
     path: path,
     transformation: [configs],
-    signed: true,
   });
 
-  return ImagekitCustomExpiry(path, base_url);
+  return ImagekitCustomExpiry(data, base_url);
 };

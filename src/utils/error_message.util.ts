@@ -17,4 +17,5 @@ export const ERROR_MESSAGE = {
   account_with_this_phone_number_already_exists:
     'Accoutn with this phone number already exists',
   account_not_found: 'Account not found',
+  user_not_found: 'User not found',
 };

@@ -69,6 +69,10 @@ export const RelationsDocument = {
           status: {
             type: 'keyword',
           },
+          last_updt_time: {
+            type: 'date',
+            format: 'epoch_millis',
+          },
         },
       },
     },
@@ -86,6 +90,70 @@ export const ContactsDocument = {
       },
       on_app_id: {
         type: 'keyword',
+      },
+      invited_users: {
+        type: 'keyword',
+      },
+    },
+  },
+};
+
+export const ActivityDocument = {
+  settings: {
+    index: {
+      'sort.field': 'selected_time',
+      'sort.order': 'desc',
+    },
+  },
+  mappings: {
+    properties: {
+      selected_user_id: {
+        type: 'keyword',
+      },
+      selected_number_id: {
+        type: 'keyword',
+      },
+      from_user_id: {
+        type: 'keyword',
+      },
+      from_number_id: {
+        type: 'keyword',
+      },
+      type: {
+        type: 'keyword',
+      },
+      id: {
+        type: 'keyword',
+      },
+      question_id: {
+        type: 'keyword',
+      },
+      selected_time: {
+        type: 'date',
+        format: 'epoch_millis',
+      },
+    },
+  },
+};
+
+export const feedNotifDocument = {
+  settings: {
+    index: {
+      'sort.field': 'creation_datetime',
+      'sort.order': 'desc',
+    },
+  },
+  mappings: {
+    properties: {
+      for_user_id: {
+        type: 'keyword',
+      },
+      id: {
+        type: 'keyword',
+      },
+      creation_datetime: {
+        type: 'date',
+        format: 'epoch_millis',
       },
     },
   },

@@ -14,7 +14,7 @@ import { OptionTypeEnum } from '../enums/activity.enum';
 @Entity()
 @Index('activity_id_order', ['activity_id', 'order'], { unique: true })
 export class ActivitiesOptions {
-  @PrimaryGeneratedColumn('increment')
+  @PrimaryGeneratedColumn('increment', { type: 'int4' })
   id: number;
 
   @Column({ nullable: false, type: 'int4' })

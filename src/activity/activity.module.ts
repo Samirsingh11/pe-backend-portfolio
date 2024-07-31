@@ -8,6 +8,8 @@ import { Activity } from './entities/activity.entity';
 import { SearchModule } from '../search/search.module';
 import { UserModule } from '../user/user.module';
 import { QuestionsModule } from '../questions/questions.module';
+import { UserProductRelationsModule } from '../user_product_relations/user_product_relations.module';
+import { CacheHelperModule } from '../cache_helper/cache_helper.module';
 
 @Module({
   imports: [
@@ -15,6 +17,8 @@ import { QuestionsModule } from '../questions/questions.module';
     forwardRef(() => SearchModule),
     forwardRef(() => UserModule),
     forwardRef(() => QuestionsModule),
+    forwardRef(() => UserProductRelationsModule),
+    forwardRef(() => CacheHelperModule),
   ],
   controllers: [ActivityController],
   providers: [ActivityService],

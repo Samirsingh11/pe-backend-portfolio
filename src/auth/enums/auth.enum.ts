@@ -4,9 +4,9 @@ export enum AppOperatingSystemEnum {
 }
 
 export enum HeadersKeyEnum {
-  OperatingSystem = 'operatingsystem',
-  AppVersion = 'appversion',
-  DEVICEID = 'deviceid',
+  OperatingSystem = 'os',
+  AppVersion = 'appV',
+  DEVICEID = 'platformUnqid',
   APP = 'app',
 }
 
