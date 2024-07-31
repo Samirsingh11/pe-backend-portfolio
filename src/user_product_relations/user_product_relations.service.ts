@@ -229,8 +229,10 @@ export class UserProductRelationsService {
       // };
 
       result = mergeProducts(result, {
-        count: r.count,
-        expiry: r.expiry_time,
+        [r.feature_category]: {
+          count: r.count,
+          expiry: r.expiry_time,
+        },
       });
     });
 
