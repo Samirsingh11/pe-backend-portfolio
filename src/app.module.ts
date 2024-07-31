@@ -34,6 +34,8 @@ import { TransactionPlansModule } from './transaction_plans/transaction_plans.mo
 import { AllExceptionsFilter } from './middlewares/exception_handler';
 
 import { FeedNotifsModule } from './feed_notifs/feed_notifs.module';
+import { FcmHandlerModule } from './fcm-handler/fcm-handler.module';
+import { ShareDataModule } from './share-data/share-data.module';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
@@ -101,6 +103,10 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     TransactionPlansModule,
 
     FeedNotifsModule,
+
+    FcmHandlerModule,
+
+    ShareDataModule,
   ],
   controllers: [AppController],
   providers: [
