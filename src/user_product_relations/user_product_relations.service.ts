@@ -218,15 +218,20 @@ export class UserProductRelationsService {
       }),
     );
 
-    const result: { [key: string]: { count: number; expiry: Date } } = {};
+    let result: { [key: string]: { count: number; expiry: Date } } = {};
 
     features.map((r) => {
-      const old_count = result[r.feature_category]?.count || 0;
-      const old_expiry = result[r.feature_category]?.expiry;
-      result[r.feature_category] = {
-        count: old_count + r.count,
-        expiry: old_expiry || r.expiry_time,
-      };
+      // const old_count = result[r.feature_category]?.count || 0;
+      // const old_expiry = result[r.feature_category]?.expiry;
+      // result[r.feature_category] = {
+      //   count: old_count + r.count,
+      //   expiry: old_expiry || r.expiry_time,
+      // };
+
+      result = mergeProducts(result, {
+        count: r.count,
+        expiry: r.expiry_time,
+      });
     });
 
     return { result };
