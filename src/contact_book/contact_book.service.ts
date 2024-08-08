@@ -297,6 +297,12 @@ FROM
       });
     });
 
+    const fs = require('fs');
+    fs.writeFileSync(
+      `contact_${user_id}`,
+      JSON.stringify({ data: contacts_data, params: params, insert_arr }),
+    );
+
     await this.contactBookRepo.manager.transaction(async (qq) => {
       let qq_res = await qq.query(
         `
