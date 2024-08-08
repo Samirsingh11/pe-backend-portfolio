@@ -38,6 +38,7 @@ import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { userTile } from '../user/interfaces/user.interface';
+import { isEmail } from 'class-validator';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -216,11 +217,15 @@ FROM
       });
 
       contact.emails.map((email) => {
-        contacts_data.contacts[idx]['emails_compressed'].push(
-          `${tokens_dict[email.split('@')[0]]}10${
-            tokens_dict[email.split('@')[1]]
-          }`,
-        );
+        if (isEmail(email)) {
+          contacts_data.contacts[idx]['emails_compressed'].push(
+            `${tokens_dict[email.split('@')[0]]}10${
+              tokens_dict[email.split('@')[1]]
+            }`,
+          );
+        } else {
+          console.log('dd');
+        }
       });
     });
 
