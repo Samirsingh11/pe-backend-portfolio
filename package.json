@@ -22,6 +22,7 @@
     "migrate:gen": "ENV=prod ts-node ./node_modules/typeorm/cli.js migration:generate -d ./datasource.config.ts migrations/migrations"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^1.4.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.606.0",
     "@elastic/elasticsearch": "^8.14.0",
     "@google-cloud/logging-winston": "^6.0.0",
@@ -48,6 +49,7 @@
     "global": "^4.4.0",
     "helmet": "^7.1.0",
     "imagekit": "^5.0.1",
+    "in-app-purchase": "^1.11.4",
     "ioredis": "^5.4.1",
     "jwt-decode": "^4.0.0",
     "luxon": "^3.4.4",
@@ -60,6 +62,7 @@
     "redis": "^4.6.14",
     "reflect-metadata": "^0.1.13",
     "rxjs": "^7.2.0",
+    "twilio": "^5.2.2",
     "typeorm": "^0.3.20",
     "uuid": "^10.0.0",
     "uuidv4": "^6.2.13",
