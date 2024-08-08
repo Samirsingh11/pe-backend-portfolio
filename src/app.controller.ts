@@ -11,6 +11,7 @@ export class AppController {
   async constants() {
     return {
       lateInitInstaAppId: '',
+      settingsScreenShareText: 'share the app',
     };
   }
 
