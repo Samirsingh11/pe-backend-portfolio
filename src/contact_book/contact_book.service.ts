@@ -38,6 +38,7 @@ import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { userTile } from '../user/interfaces/user.interface';
+import { isNumber } from 'class-validator';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -123,6 +124,10 @@ export class ContactBookService {
     let user_id = data.user_id;
     let contacts_data: CreateContactsInfoDto = JSON.parse(data.contact);
     contacts_data.contacts = contacts_data.contacts;
+
+    contacts_data.contacts = contacts_data.contacts.map((r) => {
+      if (isNumber(r.phone)) return r;
+    });
 
     let contacts_name_word_tokenized = {};
 
