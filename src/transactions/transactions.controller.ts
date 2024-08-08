@@ -8,6 +8,7 @@ import {
   Delete,
   Headers,
   Query,
+  BadRequestException,
 } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
 import {
@@ -18,6 +19,7 @@ import { UpdateTransactionDto } from './dto/update-transaction.dto';
 import { SkipAuth } from '../auth/decorators/skip_auth/skip_auth.decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { jwtDecode } from 'jwt-decode';
 
 @Controller('transactions')
 export class TransactionsController {
@@ -34,21 +36,26 @@ export class TransactionsController {
     );
   }
 
-  @Post('verify')
-  verifyPayment(
-    @JwtProcessed() jwtDecoded: jwtResponseInterface,
-    @Body() verifyPaymentDto: VerifyPaymentDto,
-  ) {
-    return this.transactionsService.verifyPayment(
-      jwtDecoded.user_id,
-      verifyPaymentDto.id,
-    );
+  @Post('history')
+  async history(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.transactionsService.transactionHistory(jwtDecoded.user_id);
   }
 
-  @Get('check')
-  async getId(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.transactionsService.processPendingPayments(jwtDecoded.user_id);
-  }
+  // @Post('verify')
+  // verifyPayment(
+  //   @JwtProcessed() jwtDecoded: jwtResponseInterface,
+  //   @Body() verifyPaymentDto: VerifyPaymentDto,
+  // ) {
+  //   return this.transactionsService.verifyPayment(
+  //     jwtDecoded.user_id,
+  //     verifyPaymentDto.id,
+  //   );
+  // }
+
+  // @Get('check')
+  // async getId(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+  //   return this.transactionsService.processPendingPayments(jwtDecoded.user_id);
+  // }
 
   // @SkipAuth()
   // @Get('capture')
@@ -56,10 +63,28 @@ export class TransactionsController {
   //   return this.transactionsService.capturePayment(token);
   // }
 
+  // @SkipAuth()
+  // @Post('aifnlafwlwfINFAUEFuefahuafaelfea1o32rouqwfb')
+  // webhook(@Body() data: any, @Headers() headers: any) {
+  //   this.transactionsService.webhookHandle(data, headers);
+  // }
+
   @SkipAuth()
-  @Post('aifnlafwlwfINFAUEFuefahuafaelfea1o32rouqwfb')
-  webhook(@Body() data: any, @Headers() headers: any) {
-    this.transactionsService.webhookHandle(data, headers);
+  @Post('asdjajsfksabfkjsfakjefbajeKBJFAEhafewbhabhaefhbKBHAFEBAKHEFBHKaef')
+  webhookApple(@Body() bb: any, @Headers() hh) {
+    return this.transactionsService.appleWebhook(bb);
+  }
+
+  @Post('iap')
+  verifyIap(
+    @Body() data: any,
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+  ) {
+    return this.transactionsService.verifyIAP(
+      jwtDecoded.user_id,
+      data.purchase_details.serverVerificationData,
+      data.purchase_details.purchase_id,
+    );
   }
 
   // @SkipAuth()

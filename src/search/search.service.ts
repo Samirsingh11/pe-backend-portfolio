@@ -54,14 +54,20 @@ export class SearchService {
   ) {
     this.elasticsearchService = new Client({
       name: 'slick_es',
-      node: configService.getValue('ELASTIC_SEARCH_YAP_ROUTE'),
-      maxRetries: +configService.getValue('ELASTIC_SEARCH_YAP_MAX_RETRIES'),
+      node: configService.getValue('ELASTIC_SEARCH_IND_1_YAP_ROUTE'),
+      maxRetries: +configService.getValue(
+        'ELASTIC_SEARCH_IND_1_YAP_MAX_RETRIES',
+      ),
       auth: {
-        username: configService.getValue('ELASTIC_SEARCH_YAP_USER'),
+        username: configService.getValue('ELASTIC_SEARCH_IND_1_YAP_USER'),
         password:
-          `'` + configService.getValue('ELASTIC_SEARCH_YAP_PASSWORD') + `'`,
+          `'` +
+          configService.getValue('ELASTIC_SEARCH_IND_1_YAP_PASSWORD') +
+          `'`,
       },
-      requestTimeout: +configService.getValue('ELASTIC_SEARCH_YAP_TIMEOUT'),
+      requestTimeout: +configService.getValue(
+        'ELASTIC_SEARCH_IND_1_YAP_TIMEOUT',
+      ),
     });
   }
 
@@ -566,9 +572,11 @@ VALUES
       },
     });
 
+    const relationsList = [];
+
     // @ts-ignore
-    const relationsList = body.hits.hits[0]?._source?.friends?.map(
-      (r) => r.friend_id,
+    body.hits.hits[0]?._source?.friends?.map((r) =>
+      relationsList.push(r.friend_id),
     );
 
     return relationsList || [];
@@ -579,7 +587,7 @@ VALUES
     exclude_list: number[],
     total_len = 10,
   ) {
-    const friend_ids = await this.getDirectFriends(
+    const friend_ids = await this.getDirectRelations(
       user_id,
       RelationsStatusEnum.pending,
       exclude_list,
@@ -605,7 +613,7 @@ VALUES
     return result;
   }
 
-  async getDirectFriends(
+  async getDirectRelations(
     user_id: number,
     status: RelationsStatusEnum,
     exclude_list = [] as number[],
@@ -711,7 +719,7 @@ VALUES
     exclude_list = [],
     pagination_result = friendsOfFriendsLength,
   ): Promise<{ user_id: number; mutuals: number }[]> {
-    let direct_friends = await this.getDirectFriends(
+    let direct_friends = await this.getDirectRelations(
       user_id,
       RelationsStatusEnum.pending,
     );
@@ -1012,6 +1020,7 @@ VALUES
   async bulkUpsertCreateContacts(
     user_id: number,
     contacts: { number: number; onAppId: number }[],
+    force = false,
   ) {
     const bulkOperations = [];
 
@@ -1039,6 +1048,28 @@ VALUES
           from_user: [user_id],
           on_app_id: contact.onAppId,
           invited_users: [],
+        },
+      });
+    }
+
+    if (force) {
+      await this.elasticsearchService.updateByQuery({
+        index: ElasticSearchEnumValues.ci_idx,
+        body: {
+          script: {
+            source: `
+              ctx._source.from_user.removeIf(user -> user == params.user_id);
+            `,
+            params: {
+              user_id: user_id,
+            },
+          },
+          query: {
+            bool: {
+              must: [{ terms: { from_user: [user_id] } }],
+              must_not: [{ terms: { number: contacts.map((r) => r.number) } }],
+            },
+          },
         },
       });
     }
@@ -1168,7 +1199,16 @@ VALUES
     exclude_ids: number[],
     column_to_exclude: 'on_app_id' | 'number',
     pagination_result = fromContactToInviteLength,
+    include_only?: number[],
   ): Promise<{ number: number; mutuals: number }[]> {
+    const must = [];
+    if (include_only?.length) {
+      must.push({
+        terms: {
+          number: include_only,
+        },
+      });
+    }
     const result = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.ci_idx,
       _source: ['number'],
@@ -1182,6 +1222,7 @@ VALUES
                   from_user: user_id,
                 },
               },
+              ...must,
               {
                 bool: {
                   must_not: [
@@ -1557,11 +1598,18 @@ VALUES
           profile_pic: null,
           first_name: user_data['first_name'],
           last_name: user_data['last_name'],
-          subtitle: user_data['test_subtitle'],
+          subtitle: '10+ mutual friends',
           status: user_data['status'],
         });
       }
     });
+
+    console.log(
+      Object.keys(data_to_return).map((r) => {
+        console.log(r);
+        data_to_return[r].result.map((r) => console.log(r.first_name));
+      }),
+    );
 
     return data_to_return;
     //   {
@@ -1873,7 +1921,7 @@ VALUES
     pagination_key: number,
     max_items: number,
   ) {
-    const friends = await this.getDirectFriends(
+    const friends = await this.getDirectRelations(
       user_id,
       RelationsStatusEnum.approved,
     );
@@ -2127,5 +2175,53 @@ VALUES
 
     // @ts-ignore
     return data.hits.hits.map((r) => r._source.id);
+  }
+
+  async numberSearch(user_id: number, numbers: string[]) {
+    console.log(numbers);
+    const response: { number: string; mutuals: string }[] = [];
+    if (!numbers.length) {
+      return response;
+    }
+
+    const result = await this.userRepo.query(
+      `
+        select
+          pnr.id,
+          pnr.number
+        from
+          phone_number pnr where pnr.number In (${numbers.map(
+            (r, idx) => `$${idx + 1}`,
+          )})
+      `,
+      numbers.map((r) => +r),
+    );
+
+    const queryResultDict = {};
+
+    result.map((r) => {
+      queryResultDict[r.id] = r.number;
+    });
+
+    if (!result.length) {
+      return response;
+    }
+
+    const esResult = await this.getContactsToInvite(
+      user_id,
+      [],
+      'number',
+      undefined,
+      result.map((r) => r.id),
+    );
+
+    esResult.map((r) => {
+      response.push({
+        mutuals: r.mutuals?.toString(),
+        number: queryResultDict[r.number]?.toString(),
+      });
+    });
+
+    return response;
   }
 }

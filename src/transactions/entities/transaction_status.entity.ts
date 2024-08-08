@@ -2,25 +2,28 @@ import {
   Column,
   CreateDateColumn,
   Entity,
-  JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
+import { TransactionStatusEnum } from '../enums/transaction.enum';
 import { Transaction } from './transaction.entity';
 
 @Entity()
-export class Invoices {
+export class TransactionStatus {
   @PrimaryGeneratedColumn('increment')
   id: number;
 
-  @Column({ nullable: true, default: null })
-  invoice_url: string;
+  @Column({
+    nullable: true,
+    enumName: 'transaction_status_enum',
+    type: 'enum',
+  })
+  transaction_status: TransactionStatusEnum;
 
   @Column({ nullable: false })
-  transaction_id: string;
+  transaction_id: number;
 
   @ManyToOne(() => Transaction)
-  @JoinColumn({ name: 'transaction_id' })
   transaction: Transaction;
 
   @CreateDateColumn()

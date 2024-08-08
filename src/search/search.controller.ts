@@ -9,7 +9,11 @@ import {
   Query,
 } from '@nestjs/common';
 import { SearchService } from './search.service';
-import { CreateSearchDto, SearchInstitutionDto } from './dto/create-search.dto';
+import {
+  CreateSearchDto,
+  NumberSearchDto,
+  SearchInstitutionDto,
+} from './dto/create-search.dto';
 import { UpdateSearchDto } from './dto/update-search.dto';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
@@ -28,6 +32,17 @@ export class SearchController {
     @Body('query') query: string,
   ) {
     return this.searchService.userSearch(jwtDecoded, query);
+  }
+
+  @Post('p_data')
+  async numbers(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() numberSearchDto: NumberSearchDto,
+  ) {
+    return this.searchService.numberSearch(
+      jwtDecoded.user_id,
+      numberSearchDto.numbers,
+    );
   }
 
   @Post('users/pagination')

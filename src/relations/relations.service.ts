@@ -18,6 +18,9 @@ import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { CacheHelperService } from '../cache_helper/cache_helper.service';
 import { ERROR_MESSAGE } from '../utils/error_message.util';
 import { UserService } from '../user/user.service';
+import { paginationHandler } from '../utils/pagination_handler.util';
+import { userTile } from '../user/interfaces/user.interface';
+import { initialsGenerator } from '../utils/initials_generator.util';
 
 @Injectable()
 export class RelationsService {
@@ -580,6 +583,7 @@ where
       this.cacheHelperService.user_auth_data + user_id,
       { onboarding: true },
     );
+    return { waitlist: true };
   }
 
   async getFriend(self_user_id: number, user_id: number) {
@@ -593,5 +597,68 @@ where
       // @ts-ignore
       status: status ? status[0]?.status || null : null,
     };
+  }
+
+  async blockedUsers(user_id: number, pagination_key?: number) {
+    const blockedUserTotalLength = 15;
+    const key = this.cacheHelperService.blockedRelationsPagination + user_id;
+
+    const result: {
+      total_length: number;
+      results: userTile[];
+    } = {
+      results: [],
+      total_length: blockedUserTotalLength,
+    };
+
+    const oldIds = await this.cacheHelperService.Lrange(key, 0, -1);
+    const { prev_ids, prev_idx_dict } = paginationHandler(
+      oldIds,
+      pagination_key,
+      blockedUserTotalLength,
+    );
+
+    const esResponse = await this.searchService.getDirectRelations(
+      user_id,
+      RelationsStatusEnum.has_blocked,
+      prev_ids,
+      'desc',
+      blockedUserTotalLength,
+    );
+
+    const userData = await this.userService.findBulkOtherUsers(
+      esResponse,
+      false,
+      true,
+    );
+
+    const new_ids = [];
+    esResponse.map((r) => {
+      if (userData[+r]) {
+        if (!prev_idx_dict[+r]) {
+          new_ids.push(+r);
+        }
+        const user = userData[+r];
+        result.results.push({
+          id: user.id,
+          first_name: user.first_name,
+          last_name: user.last_name,
+          profile_pic: user.profile_pic,
+          status: RelationsStatusEnum.has_blocked,
+          is_crossable: false,
+          initials: initialsGenerator(user.first_name, user.last_name),
+        });
+      }
+    });
+
+    if (!pagination_key) {
+      await this.cacheHelperService.keyDelete(key);
+    }
+
+    if (new_ids.length) {
+      await this.cacheHelperService.Lpush(key, new_ids, 20, true);
+    }
+
+    return result;
   }
 }

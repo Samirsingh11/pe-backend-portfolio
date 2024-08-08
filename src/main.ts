@@ -5,6 +5,11 @@ import { ClassSerializerInterceptor, ValidationPipe } from '@nestjs/common';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
 import { configService } from './utils/config_service.util';
+import {
+  appleVerifier,
+  recieptExtractPurchaseId,
+} from './utils/apple_iap_helper.util';
+import { jwtDecode } from 'jwt-decode';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

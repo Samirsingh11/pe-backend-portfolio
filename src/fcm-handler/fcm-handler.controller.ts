@@ -25,6 +25,7 @@ export class FcmHandlerController {
   @Post()
   create(@Request() req, @Body() createFcmHandlerDto: CreateFcmHandlerDto) {
     let user_id;
+    return;
     const token = req.get('authorization')?.replace('Bearer', '').trim();
     let tokenInfo: TokenInfo;
     if (token) {

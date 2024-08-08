@@ -8,6 +8,8 @@ export class CreateShareDatumDto {
   //   @IsBoolean()
   status: boolean;
 
+  raw: string;
+
   //   @IsString()
   page_id: string;
 

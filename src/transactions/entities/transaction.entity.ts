@@ -9,12 +9,14 @@ import {
 import { User } from '../../user/entities/user.entity';
 import { TransactionPlan } from '../../transaction_plans/entities/transaction_plan.entity';
 import {
+  AppleEventFinalTypes,
+  AppleMainNotificationEnum,
+  AppleSubtypeNotification,
   ProductTypeEnum,
   TransactionStatusEnum,
   TransactionTypeEnum,
 } from '../enums/transaction.enum';
 import { ExpiryPeriodTypeEnum } from '../../features/enums/features.enum';
-import { Invoices } from './invoices.entity';
 
 @Entity('transaction')
 export class Transaction {
@@ -31,8 +33,14 @@ export class Transaction {
   @Column({ nullable: false, type: 'int4' })
   transaction_plan_id: number;
 
-  @Column({ nullable: true, default: null, type: 'varchar', length: 150 })
-  paypal_ref_id: string;
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'varchar',
+    length: 200,
+    unique: true,
+  })
+  gateway_ref_id: string;
 
   @ManyToOne(() => TransactionPlan)
   @JoinColumn({ name: 'transaction_plan_id' })
@@ -86,17 +94,35 @@ export class Transaction {
   })
   product_type: ProductTypeEnum;
 
-  @OneToMany(() => Invoices, (invoice) => invoice.transaction_id)
-  invoices: Invoices[];
+  @Column({ nullable: true, default: null })
+  invoice: string;
 
   @Column({ nullable: true, default: null })
   subscription_end_time: Date;
 
-  @Column({ nullable: true, default: null })
-  subscription_last_renew_time: Date;
+  // @Column({ nullable: true, default: null })
+  // subscription_last_renew_time: Date;
 
   @Column({ nullable: true, default: null })
   transaction_success_time: Date;
+
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: AppleMainNotificationEnum,
+    enumName: 'apple_main_notification_enum',
+  })
+  apple_event_type: AppleMainNotificationEnum;
+
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: AppleSubtypeNotification,
+    enumName: 'apple_subtype_notification',
+  })
+  apple_sub_event_type: AppleSubtypeNotification;
 
   @Column({ nullable: true, default: null })
   creation_datetime: Date;

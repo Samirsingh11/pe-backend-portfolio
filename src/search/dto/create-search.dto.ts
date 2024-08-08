@@ -1,4 +1,10 @@
-import { IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { IsNull } from 'typeorm';
 import { GradeStatusEnum } from '../../phase_of_life/enums/grade_status.enum';
 import { InstitutionTypeEnum } from '../../institution/enums/institution_type.enum';
@@ -31,4 +37,8 @@ export class SearchInstitutionDto {
   @IsOptional()
   @IsNumber()
   pagination_key: number;
+}
+
+export class NumberSearchDto {
+  numbers: string[];
 }

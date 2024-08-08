@@ -170,6 +170,31 @@ export class ActivityService {
 
     return data;
   }
+
+  async inboxSeen(user_id: number, id: number) {
+    await this.activityRepo.query(
+      `
+          UPDATE
+            activity
+          set
+            activity.has_not_seen = null
+          where
+            activity.id = $1
+            and EXISTS (
+              select
+                *
+              from
+                activities_options ao
+              where
+                ao.activity_id = $1 
+                and ao.user_id = $2
+                and ao.selected is true
+            )
+        `,
+      [id, user_id],
+    );
+  }
+
   async setLastActivityFetchTime(user_id: number, time: Date) {
     await this.cacheHelperService.redisAdd(
       this.cacheHelperService.lastActivityFetchTime + user_id,
@@ -378,24 +403,24 @@ export class ActivityService {
           },
           notif_title: [
             {
-              text: '{0}, {1}',
+              text: 'Alan received',
               color: '171717',
               opacity: 1,
-              'font-size': '16',
+              'font-size': '14',
               'font-weight': '500',
               height: 1.2,
             },
             {
               text: '\nand 13 others ',
               color: '717171',
-              'font-size': '16',
+              'font-size': '14',
               'font-weight': '400',
               height: 1.2,
             },
             {
               text: 'joined your school',
               color: '717171',
-              'font-size': '16',
+              'font-size': '14',
               'font-weight': '400',
               height: 1.2,
             },
@@ -419,7 +444,7 @@ export class ActivityService {
     const { user_id } = jwtDecoded;
     const { pagination_key } = inboxFriendsPagination;
 
-    const direct_friends = await this.searchService.getDirectFriends(
+    const direct_friends = await this.searchService.getDirectRelations(
       user_id,
       RelationsStatusEnum.approved,
     );
@@ -641,7 +666,9 @@ export class ActivityService {
         hint_revealed: singleData.hint_revealed
           ? user_data_dict[singleData.attempter_user_id]?.first_name?.[0]
           : null,
-        name_revealed: user_data_dict[singleData.attempter_user_id].id,
+        name_revealed: singleData.name_revealed
+          ? user_data_dict[singleData.attempter_user_id].id
+          : null,
         prompt: singleData.prompt,
         selected_idx: singleData.selected
           ? (singleData.order - 1) % 4
@@ -703,7 +730,7 @@ export class ActivityService {
         ? MainFeaturesEnum.hint
         : MainFeaturesEnum.reveal;
 
-    const result: { intials?: string; user?: Partial<User> } = {};
+    const result: { intials?: string; user_id?: number } = {};
 
     await this.activityRepo.manager.transaction(async (qq) => {
       const qryRes = (
@@ -748,29 +775,33 @@ export class ActivityService {
         }
       }
 
-      await qq.query(
+      const data = await qq.query(
         `UPDATE activity set ${
           type == ActivityRevealType.hintReveal
             ? `hint_revealed=true`
             : `name_revealed=true`
-        }  where id=$1`,
+        }  where id=$1 and ${
+          type == ActivityRevealType.hintReveal
+            ? 'hint_revealed is not true'
+            : 'name_revealed is not true'
+        } returning id`,
         [activityId],
       );
 
-      await this.userProductRelationsService.productHandler(
-        productCategory,
-        userId,
-        1,
-        qq,
-      );
+      console.log(data[1]);
+
+      if (data[1])
+        await this.userProductRelationsService.productHandler(
+          productCategory,
+          userId,
+          1,
+          qq,
+        );
 
       if (type == ActivityRevealType.hintReveal) {
         result.intials = qryRes.first_name[0].toUpperCase();
       } else {
-        result.user = await this.userService.findFriendUser(
-          qryRes.usr_id,
-          true,
-        );
+        result.user_id = qryRes.usr_id;
       }
     });
 

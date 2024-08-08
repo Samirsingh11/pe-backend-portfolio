@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   CreateContactsInfoDto,
+  IndividualContactDto,
   ProfileSuggestionsDto,
   SuggestionsPaginationDto,
 } from './dto/create-contact_book.dto';
@@ -36,6 +37,7 @@ import { nameFormatter } from '../utils/name_formatter.util';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
+import { userTile } from '../user/interfaces/user.interface';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -45,7 +47,7 @@ export const inAppSuggestionsTitle = {
   4: ['contacts to invite', 'Invite Friends'],
 };
 
-export const inviteScreenLength = 15;
+export const inviteScreenLength = 10000;
 
 @Injectable()
 export class ContactBookService {
@@ -112,14 +114,27 @@ export class ContactBookService {
       result[r] = resultData[r].results;
     });
 
+    console.log({ result });
+
     return result;
   }
 
   async uploadContactHandler(data: { user_id: number; contact: string }) {
     let user_id = data.user_id;
     let contacts_data: CreateContactsInfoDto = JSON.parse(data.contact);
+    contacts_data.contacts = contacts_data.contacts;
 
     let contacts_name_word_tokenized = {};
+
+    const phoneToContactData: { [key: number]: IndividualContactDto } = {};
+    contacts_data.contacts.map((r) => {
+      r.phone = r.phone.replace(/\D/g, '');
+      if (phoneToContactData[r.phone]) {
+        phoneToContactData[r.phone] += r;
+      } else {
+        phoneToContactData[r.phone] = r;
+      }
+    });
 
     let all_list = [];
     contacts_data.contacts.map((r) => {
@@ -131,10 +146,10 @@ export class ContactBookService {
           name
             .toLowerCase()
             .split(' ')
-            .map((nm_sp) => all_list.push(nm_sp)),
+            .map((nm_sp) => all_list.push(nm_sp.trim().split(/\s/).join(' '))),
 
         r.emails.map((email) => {
-          all_list.push(...email.split('@'));
+          all_list.push(...email.trim().split('@'));
         }),
       );
     });
@@ -215,6 +230,7 @@ FROM
     let order_dict = {};
 
     contacts_data.contacts.map((contact) => {
+      contact.phone = contact.phone.replace(/\D/g, '');
       order_dict[contact.phone] = {};
       // @ts-ignore
       contact.names_compressed.map((name, idx) => {
@@ -240,13 +256,23 @@ FROM
     let params = [];
 
     let n = 1;
+    // for too large make seperate column with varchar and put into that
     Object.keys(final_data_name).map((r) => {
       final_data_name[r].map((number) => {
         insert_arr.push(
-          `($${++n}::bigint,$${++n}::int,$${++n}::int,$${++n}::int)`,
+          `($${++n}::bigint,$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
         );
+        const smallData = +r >= 9223372036854775800 ? null : +r;
+        const bigData = +r < 9223372036854775800 ? null : +r;
         params.push(
-          ...[number, +r, ContactBookDataType.name, order_dict[number][r]],
+          ...[
+            number,
+            smallData,
+            bigData,
+            ContactBookDataType.name,
+            order_dict[number][r],
+            phoneToContactData[number].is_active,
+          ],
         );
       });
     });
@@ -254,10 +280,19 @@ FROM
     Object.keys(final_data_email).map((r) => {
       final_data_email[r].map((number) => {
         insert_arr.push(
-          `($${++n}::bigint,$${++n}::int,$${++n}::int,$${++n}::int)`,
+          `($${++n}::bigint,$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
         );
+        const smallData = +r >= 9223372036854775800 ? null : +r;
+        const bigData = +r < 9223372036854775800 ? null : +r;
         params.push(
-          ...[number, +r, ContactBookDataType.email, order_dict[number][r]],
+          ...[
+            number,
+            smallData,
+            bigData,
+            ContactBookDataType.email,
+            order_dict[number][r],
+            phoneToContactData[number].is_active,
+          ],
         );
       });
     });
@@ -272,13 +307,15 @@ with
       pnr.id,
       dd.number,
       dd.name,
+      dd.big_data,
       dd.type,
-      dd.order
+      dd.order,
+      is_active
     from
       (
         values
           ${insert_arr.join(',')}
-      ) as dd(number, name,type,"order")
+      ) as dd(number, name,big_data,type,"order",is_active)
       left join phone_number pnr on pnr.number = dd.number
   ),
       ${
@@ -289,7 +326,7 @@ with
       set
         inactive_time = now()
       where
-        contact_book.user_id = 6
+        contact_book.user_id = $1
         and contact_book.inactive_time is null RETURNING contact_book.id),
         updt_cbd as (
           UPDATE
@@ -336,14 +373,14 @@ with
         WHEN format_data.id is not null then format_data.id
         ELSE insert_phone_number.id
       END,
-      null
+      CASE WHEN format_data.is_active is true THEN null else now() end
     from
       format_data
       left join insert_phone_number on insert_phone_number.number = format_data.number on conflict(user_id, phone_number_id)
     do
     update
     set
-      inactive_time = null RETURNING contact_book.id as contact_id,
+      inactive_time = EXCLUDED.inactive_time RETURNING contact_book.id as contact_id,
        (
         select
           format_data.number
@@ -363,8 +400,20 @@ with
         "order"
       )
     
-    select insert_ci.contact_id,format_data.name,format_data.type,format_data.order from format_data left join insert_ci on insert_ci.number=format_data.number
-    on conflict(contact_book_id,data,type) do UPDATE set "order"=excluded.order,inactive=null
+    select DISTINCT ON (insert_ci.contact_id,format_data.name,format_data.type) insert_ci.contact_id,format_data.name,format_data.type,format_data.order from format_data left join insert_ci on insert_ci.number=format_data.number where format_data.name is not null
+    on conflict(contact_book_id,data,type) where data is not null do UPDATE set "order"=excluded.order,inactive=null
+  ),
+  insert_cid_big_data as (
+        INSERT INTO
+      contact_book_data(
+        contact_book_id,
+        big_data,
+        type,
+        "order"
+      )
+    
+     select DISTINCT ON (insert_ci.contact_id,format_data.big_data,format_data.type) insert_ci.contact_id,format_data.big_data,format_data.type,format_data.order from format_data left join insert_ci on insert_ci.number=format_data.number where format_data.big_data is not null
+    on conflict(contact_book_id,big_data,type) where big_data is not null do UPDATE set "order"=excluded.order,inactive=null
   )
   
   select * from user_data;
@@ -377,7 +426,11 @@ with
         es_data.push({ number: r.id, onAppId: r.um_id });
       });
 
-      await this.searchService.bulkUpsertCreateContacts(user_id, es_data);
+      await this.searchService.bulkUpsertCreateContacts(
+        user_id,
+        es_data,
+        contacts_data.force,
+      );
     });
   }
 
@@ -780,6 +833,7 @@ with
       to_fetch_old_ids: any[];
       pagination_key_returning: number;
       feed_per_call: number;
+      prev_idx_dict: {};
     };
     let data;
     switch (suggestionsPaginationDto.type) {
@@ -790,7 +844,7 @@ with
           suggestionsPaginationDto.pagination_key,
           friendsOfFriendsLength,
         );
-        data = await this.searchService.getDirectFriends(
+        data = await this.searchService.getDirectRelations(
           jwtDecoded.user_id,
           RelationsStatusEnum.pending,
           pagination_data.prev_ids,
@@ -851,7 +905,7 @@ with
         );
         data = await this.searchService.getContactsToInvite(
           jwtDecoded.user_id,
-          pagination_data.prev_ids,
+          pagination_data.prev_ids.map((r) => +r),
           'number',
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'number');
@@ -860,20 +914,15 @@ with
         throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
     }
 
-    if (pagination_data.to_fetch_old_ids.length) {
-      await this.cacheHelperService.lpop(
-        key,
-        pagination_data.to_fetch_old_ids.length,
-      );
-    }
+    const new_ids = [];
+    result.map((r) => {
+      if (!pagination_data.prev_idx_dict[r.user_id || r.id]) {
+        new_ids.push(r.user_id || r.id);
+      }
+    });
 
-    if (result.length) {
-      await this.cacheHelperService.Lpush(
-        key,
-        result.map((r) => r.user_id || r.number),
-        20,
-        true,
-      );
+    if (new_ids.length) {
+      await this.cacheHelperService.Lpush(key, new_ids, 20, true);
     }
 
     return result;
@@ -896,14 +945,7 @@ with
       max_results: number;
       not_showing_until?: number;
       pagination_result: number;
-      results: {
-        id?: number;
-        title?: string;
-        initials?: string;
-        profile_pic?: string;
-        subtitle?: string;
-        is_crossable?: boolean;
-      }[];
+      results: userTile[];
     } = {
       max_results: profileSuggestionSeeAllLimit,
       pagination_result: profileSuggestionTotalLen,
@@ -927,7 +969,7 @@ with
 
     const searchResult = await this.searchService.profileSuggestion(
       self_user_id,
-      prev_ids.map((r) => +r),
+      [...prev_ids.map((r) => +r), self_user_id],
       profileSuggestionTotalLen,
     );
 
@@ -978,6 +1020,14 @@ with
         true,
       );
     }
+
+    result.results.push({
+      id: 1,
+      initials: 'ab',
+      title: 'abccc',
+      number: '1231231',
+      is_crossable: false,
+    });
 
     return result;
   }

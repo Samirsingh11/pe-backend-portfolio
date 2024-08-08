@@ -90,6 +90,7 @@ export class UserService {
         : null);
     self_user['yob'] = self_user['dob'] ? +self_user['dob'] : null;
     self_user['dob_count'] = +self_user['dob_count'];
+    self_user['snap_id'] = self_user['snap_id'];
     self_user['grade_change_count'] = +self_user['grade_change_count'];
     self_user['insti_change_count'] = +self_user['insti_change_count'];
     self_user['first_name_change_count'] =
@@ -302,6 +303,7 @@ export class UserService {
         select: {
           id: true,
           first_name: true,
+          snap_id: true,
           creation_datetime: true,
           curr_pol: {
             id: true,
@@ -355,7 +357,7 @@ export class UserService {
       );
     }
 
-    console.log(self_user.profile_pic);
+    console.log(self_user.phone_number);
 
     return self_user;
   }
@@ -667,6 +669,8 @@ where
 
     let tokens = await this.getTokens(payload, req, undefined, app_version);
 
+    console.log({ user });
+
     return {
       access_token: tokens.access_token,
       refresh_token: tokens.refresh_token,
@@ -685,6 +689,8 @@ where
       );
     }
   }
+
+  async updateLocation() {}
 
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
     let { first_name, gender, last_name, profile_pic } = updateUserDto;

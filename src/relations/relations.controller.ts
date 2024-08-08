@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { RelationsService } from './relations.service';
 import {
+  GetBlockedUsers,
   GetFriendUserDto,
   RelationHandlerDto,
   SendBuchRequest,
@@ -51,6 +52,17 @@ export class RelationsController {
     return this.relationsService.getFriend(
       jwtDecoded.user_id,
       getFriendUserDto.friend_id,
+    );
+  }
+
+  @Post('blocked')
+  async getBlockedUsers(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() GetBlockedUsers: GetBlockedUsers,
+  ) {
+    return this.relationsService.blockedUsers(
+      jwtDecoded.user_id,
+      GetBlockedUsers.pagination_key,
     );
   }
 }

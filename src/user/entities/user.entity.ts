@@ -28,6 +28,9 @@ export class User {
   @Column({ type: 'varchar', nullable: true, default: null, length: 30 })
   last_name?: string;
 
+  @Column({ nullable: true, default: null, type: 'varchar', length: 20 })
+  snap_id?: string;
+
   // first_name_change_count (int4) -> 4 bytes
   @Column({
     nullable: true,
@@ -181,6 +184,15 @@ export class User {
 
   @Column({ nullable: true, default: null })
   invite_count: number;
+
+  @Column({ nullable: true, default: null })
+  is_demo_acc: boolean;
+
+  @Column({ nullable: true, default: null })
+  for_app_review: boolean;
+
+  @Column({ nullable: true, default: null })
+  from_waitlist: boolean;
 
   // create_datetime -> 8 bytes
   @CreateDateColumn()

@@ -1,12 +1,27 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Get, Post, Request } from '@nestjs/common';
 import { AppService } from './app.service';
+import { SkipAuth } from './auth/decorators/skip_auth/skip_auth.decorator';
 
-@Controller()
+@Controller('os')
 export class AppController {
   constructor(private readonly appService: AppService) {}
 
-  @Get()
-  getHello(): string {
-    return this.appService.getHello();
+  @SkipAuth()
+  @Get('configs')
+  async constants() {
+    return {
+      lateInitInstaAppId: '',
+    };
+  }
+
+  @SkipAuth()
+  @Post('events')
+  async events(@Body() body) {
+    console.log({ body });
+  }
+
+  @Post('otp')
+  getHello(@Body() dd) {
+    console.log({ dd });
   }
 }

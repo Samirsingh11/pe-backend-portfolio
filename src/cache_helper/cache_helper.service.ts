@@ -40,6 +40,7 @@ export class CacheHelperService {
   public profileScreenSuggestionPagination = 'profile_screen_pagination-';
   public hideProfileSuggestions = 'hideProfileSuggestions_';
   public processingTransaction = 'processing_transaction_';
+  public blockedRelationsPagination = 'blocked_relations_pagination_';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {

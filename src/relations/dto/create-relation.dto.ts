@@ -1,4 +1,4 @@
-import { IsArray, IsEnum, IsNumber } from 'class-validator';
+import { IsArray, IsEnum, IsNumber, IsOptional } from 'class-validator';
 import { RelationActionTypeEnum } from '../enums/relations.enum';
 
 export class RelationHandlerDto {
@@ -17,4 +17,10 @@ export class SendBuchRequest {
 export class GetFriendUserDto {
   @IsNumber()
   friend_id: number;
+}
+
+export class GetBlockedUsers {
+  @IsNumber()
+  @IsOptional()
+  pagination_key: number;
 }

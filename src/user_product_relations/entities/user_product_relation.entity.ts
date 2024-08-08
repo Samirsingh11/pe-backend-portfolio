@@ -54,7 +54,7 @@ export class UserProductRelation {
   @Column({ nullable: true, default: null })
   question_id: number;
 
-  @ManyToOne(() => User)
+  @ManyToOne(() => Question)
   @JoinColumn({ name: 'question_id' })
   question: Question;
 

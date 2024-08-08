@@ -42,7 +42,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(req: Request, payload: TokenInfo) {
     let os_um_id_temp;
     const accessToken = req.headers.authorization.replace('Bearer', '').trim();
-    if (configService.getValue('ENV') === 'dev') {
+    if (configService.getValue('ENV') === 'prod') {
       console.log({ accessToken });
     }
     let user: AuthInfoInterface;

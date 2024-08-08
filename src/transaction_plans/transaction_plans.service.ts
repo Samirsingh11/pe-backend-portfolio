@@ -26,6 +26,7 @@ export class TransactionPlansService {
   tp.product_type,
   tp.price,
   tp.show_discount,
+  tp.apple_product_id,
 	ff.feature_category
 from
   transaction_plan tp
@@ -48,6 +49,7 @@ where
         prefix_price_text: string;
         suffic_price_text: string;
         type: ProductTypeEnum;
+        ref_product_id: string;
         product_main_category: MainFeaturesEnum;
         is_main_screen: boolean;
       }[];
@@ -66,9 +68,10 @@ where
         desc: r.desc,
         icon_img: null,
         title: r.product_name,
+        ref_product_id: r.apple_product_id,
         price: mainPrice,
         discounted_price: discountedPrice,
-        is_main_screen: r.id == 1,
+        is_main_screen: [1, 7, 8, 9].includes(r.id),
         prefix_price_text: 'upgrade for',
         product_main_category: r.feature_category,
         suffic_price_text: null,

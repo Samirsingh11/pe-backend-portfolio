@@ -350,6 +350,10 @@ where
       }
     }
 
+    options.map((r) => {
+      r.name = r.name || 'Yap User';
+    });
+
     return options;
   }
 
@@ -915,7 +919,7 @@ where
             return {
               id: r.id,
               type: r.type,
-              name: r.name,
+              name: r.name || 'dd',
               img_url: null,
               number: r.number,
               initials: r.initials,
@@ -1280,12 +1284,14 @@ where
     attemptQuestionDto: AttemptQuestionDto,
     user_id: number,
   ) {
+    console.time('start');
     const { activity_id, option_id } = attemptQuestionDto;
 
     let nextPollIn;
     let coins = 0;
 
     await this.questionsRepo.manager.transaction(async (qq) => {
+      console.time('query');
       let result = (
         await qq.query(
           `
@@ -1347,6 +1353,7 @@ RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn
           ],
         )
       )[0]?.[0];
+      console.timeEnd('query');
 
       if (!result?.activities_options_id) {
         if (option_id) {
@@ -1354,6 +1361,7 @@ RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn
         }
       }
 
+      console.time('redis');
       await this.checkActivityKeyExists(user_id);
       let redisRemove = await this.cacheHelperService.sRem(
         this.cacheHelperService.pendingQuestionsList + user_id,
@@ -1365,6 +1373,7 @@ RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn
       let members = await this.cacheHelperService.sCard(
         this.cacheHelperService.pendingQuestionsList + user_id,
       );
+      console.timeEnd('redis');
 
       coins = (12 - members) * 2;
 
@@ -1388,13 +1397,16 @@ RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn
           question_id: result.question_id,
           selected_time: new Date(result.selection_time).getTime(),
         };
+        console.time('es');
         await this.searchService.indexDocument(
           document,
           ElasticSearchEnumValues.activity_idx,
         );
+        console.timeEnd('es');
       }
     });
 
+    console.timeEnd('start');
     return { coins: coins, next_poll_in: new Date(nextPollIn).getTime() };
     //  notif and other
   }

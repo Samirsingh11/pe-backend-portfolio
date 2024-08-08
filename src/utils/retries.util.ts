@@ -36,7 +36,7 @@ export const mergeProducts = (oldDict: {}, newDict: {}) => {
     let prevCount = oldDict[r]?.count;
     let prevExpiry = oldDict[r]?.expiry;
     let diff = newDict[r].expiry
-      ? now.getTime() - new Date(newDict[r].expiry).getTime()
+      ? new Date(newDict[r].expiry).getTime() - now.getTime()
       : 0;
     let newCount = newDict[r].count;
     oldDict[r] = {

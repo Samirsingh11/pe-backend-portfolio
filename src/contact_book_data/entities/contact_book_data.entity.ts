@@ -11,6 +11,11 @@ import { ContactBook } from '../../contact_book/entities/contact_book.entity';
 
 @Index('contact_book_data_unq', ['contact_book_id', 'data', 'type'], {
   unique: true,
+  where: 'data is not null',
+})
+@Index('contact_book_big_data_unq', ['contact_book_id', 'big_data', 'type'], {
+  unique: true,
+  where: 'big_data is not null',
 })
 @Entity()
 export class ContactBookData {
@@ -24,8 +29,11 @@ export class ContactBookData {
   @JoinColumn({ name: 'contact_book_id' })
   contact_book: ContactBook;
 
-  @Column({ nullable: false, type: 'int4' })
+  @Column({ nullable: true, type: 'bigint' })
   data: number;
+
+  @Column({ nullable: true, default: null })
+  big_data: string;
 
   @Column({ nullable: false, type: 'int4' })
   type: number;

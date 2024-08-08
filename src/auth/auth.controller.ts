@@ -10,6 +10,8 @@ import {
   forwardRef,
   BadRequestException,
   Req,
+  UseGuards,
+  Request,
 } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { RequestOtp, VerifyOtpDto } from './dto/create-auth.dto';
@@ -22,6 +24,7 @@ import { UserService } from '../user/user.service';
 import { SkipAuth } from './decorators/skip_auth/skip_auth.decorator';
 import { JwtProcessed } from './decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtResponseInterface } from './interfaces/jwt_response_interface';
+import { JwtRefreshAuthGuard } from './guards/jwt-rt-auth.gaurd';
 
 @Controller('auth')
 export class AuthController {
@@ -60,6 +63,13 @@ export class AuthController {
   //   return this.authService.remove(+id);
   // }
 
+  @SkipAuth()
+  @UseGuards(JwtRefreshAuthGuard)
+  @Post('refresh')
+  refresh(@Req() req) {
+    return this.authService.authRefresh(req.user_id, req);
+  }
+
   @Get('logout')
   logout(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
     return this.userService.logOut(jwtDecoded.user_id);
@@ -75,9 +85,12 @@ export class AuthController {
   @Post('verification')
   async OtpVerification(
     @Body() verifyOtpDto: VerifyOtpDto,
+    @Body() any: any,
     @GetHeaderCustom(HeadersKeyEnum.AppVersion) appversion: string,
     @Req() req,
   ) {
+    const fs = require('fs');
+    fs.writeFileSync('auth_ddddd', JSON.stringify(any));
     let data = await this.verificationService.verifyOtp(verifyOtpDto);
 
     if (data.result == '0') {

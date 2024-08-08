@@ -6,7 +6,7 @@ export const ERROR_MESSAGE = {
   INCORRECT_OTP: `Incorrect OTP, Please try again!`,
   CHANGE_COUNT: (key: string) => `${key.trim()} can be changed only once!`,
   INTERNAL_SERVER_EXCEPTION:
-    'Something went wrong! please try again in sometime',
+    'Oops, something went wrong. Please try again later or contact support if the issue continues.',
   deactivated_error: `You account is deactivated!`,
   banned_error: `You account is banned!`,
   account_submitted_for_deletion: (time) =>

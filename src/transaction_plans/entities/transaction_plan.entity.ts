@@ -107,4 +107,10 @@ export class TransactionPlan {
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 100 })
   paypal_plan_id: string;
+
+  @Column({ nullable: true, default: null, type: 'varchar', length: 50 })
+  apple_product_id: string;
+
+  @Column({ nullable: true, default: null, type: 'varchar', length: 50 })
+  third_party_resource_id: string;
 }

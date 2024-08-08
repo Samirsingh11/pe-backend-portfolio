@@ -31,6 +31,7 @@ export class UserProductRelationsService {
     question_id: number,
     is_coin_product: boolean,
     queryManager: EntityManager,
+    fromTime: Date,
   ) {
     const productData: {
       id: number;
@@ -83,7 +84,7 @@ export class UserProductRelationsService {
           ? expiryTimeCreator(
               r.expiry_period || r.feature_expiry_period,
               r.expiry_period_type || r.feature_expiry_period_type,
-              new Date(),
+              fromTime || new Date(),
             )
           : null,
         r.count || r.feature_count,
@@ -154,6 +155,7 @@ export class UserProductRelationsService {
     question_id?: number,
     is_coin_product?: boolean,
     queryManager?: EntityManager,
+    fromTime?: Date,
   ) {
     let result: { [key: string]: { count: number; expiry_time: number } } = {};
     if (queryManager != null) {
@@ -164,6 +166,7 @@ export class UserProductRelationsService {
         question_id,
         is_coin_product,
         queryManager,
+        fromTime,
       );
     } else {
       await this.userProductRelationRepo.manager.transaction(async (qq) => {
@@ -174,6 +177,7 @@ export class UserProductRelationsService {
           question_id,
           is_coin_product,
           qq,
+          fromTime,
         );
       });
     }
@@ -218,7 +222,7 @@ export class UserProductRelationsService {
       }),
     );
 
-    let result: { [key: string]: { count: number; expiry: Date } } = {};
+    let result: { [key: string]: { count: number; expiry: number } } = {};
 
     features.map((r) => {
       // const old_count = result[r.feature_category]?.count || 0;

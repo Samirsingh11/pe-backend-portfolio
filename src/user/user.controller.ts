@@ -22,6 +22,11 @@ export class UserController {
     return this.userService.findSelfUser(jwtDecoded.user_id);
   }
 
+  @Post('loc')
+  updateLocation(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return this.userService.updateLocation();
+  }
+
   @Post('details/update')
   update(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,

@@ -19,7 +19,7 @@ import { CacheHelperModule } from '../cache_helper/cache_helper.module';
 export class TransactionsModule implements OnModuleInit {
   constructor(private readonly transactionService: TransactionsService) {}
   async onModuleInit() {
-    await this.transactionService.createToken();
+    // await this.transactionService.verifyIAP();
     // await this.transactionService.createOneTimePaymentPaypalProd(100, 'pre');
     // await this.transactionService.createProduct();
     // await this.transactionService.capturePayment('1DL290572B530111M');
