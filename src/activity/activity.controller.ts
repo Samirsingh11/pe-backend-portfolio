@@ -45,7 +45,7 @@ export class ActivityController {
 
   @Post('has_inbox')
   async hasInbox(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return { inbox: 10, activity: 1 };
+    return { inbox: 0, activity: 0 };
   }
 
   @Post('p_data')
