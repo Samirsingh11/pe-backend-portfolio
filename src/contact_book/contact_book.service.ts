@@ -723,7 +723,7 @@ with
     let total_set = new Set();
 
     Object.keys(numberDetails).forEach((r) => {
-      numberDetails[+r].name
+      (numberDetails[+r].name || 'Yap user')
         .toString()
         .split('0')
         .map((rr) => {
