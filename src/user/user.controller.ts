@@ -6,12 +6,16 @@ import {
   Patch,
   Param,
   Delete,
+  Request,
 } from '@nestjs/common';
 import { UserService } from './user.service';
 import { PhaseOfLifeDto, UpdateUserDto } from './dto/update-user.dto';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { GetYapsDto } from './dto/create-user.dto';
+import { SkipAuth } from '../auth/decorators/skip_auth/skip_auth.decorator';
+import { TokenInfo } from '../auth/interfaces/token_info.interface';
+import { CustomJwtStrategyVerifier } from '../utils/customJwtVerify.util';
 
 @Controller('user')
 export class UserController {
@@ -22,8 +26,15 @@ export class UserController {
     return this.userService.findSelfUser(jwtDecoded.user_id);
   }
 
+  @SkipAuth()
   @Post('loc')
-  updateLocation(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+  updateLocation(@Request() req) {
+    const token = req.get('authorization')?.replace('Bearer', '').trim();
+    let tokenInfo: TokenInfo;
+    if (token) {
+      tokenInfo = CustomJwtStrategyVerifier(token);
+    }
+    console.log({ token });
     return this.userService.updateLocation();
   }
 

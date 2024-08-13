@@ -31,4 +31,20 @@ export class ImgHelperService {
 
     return data[0];
   }
+
+  async generatePreSignedPutUrlInvite(fileName: string, fileType: string) {
+    const URL_EXPIRATION_TIME = 60;
+    const data = await this.gcsStorage
+      .bucket(configService.getValue('GCS_MAIN_INVITE_BUCKET_NAME'))
+      .file(fileName)
+      .getSignedUrl({
+        version: 'v4',
+        action: 'write',
+        expires: Date.now() + URL_EXPIRATION_TIME * 1000,
+      });
+
+    console.log(data[0]);
+
+    return data[0];
+  }
 }

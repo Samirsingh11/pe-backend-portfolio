@@ -71,7 +71,7 @@ where
         ref_product_id: r.apple_product_id,
         price: mainPrice,
         discounted_price: discountedPrice,
-        is_main_screen: [1, 7, 8, 9].includes(r.id),
+        is_main_screen: [1, 7, 8, 9, 15].includes(r.id),
         prefix_price_text: 'upgrade for',
         product_main_category: r.feature_category,
         suffic_price_text: null,

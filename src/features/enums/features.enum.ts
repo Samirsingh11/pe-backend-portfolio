@@ -15,4 +15,5 @@ export enum MainFeaturesEnum {
   send_a_d = 'send_a_d',
   unlock_polls = 'unlock_polls',
   premium = 'premium',
+  rewind = 'rewind',
 }

@@ -85,7 +85,7 @@ export class ActivityService {
           title: string;
           gender: GenderEnum;
           creation_datetime: Date;
-          is_seen: boolean;
+          seen: boolean;
         }?,
       ];
     } = { total_results: totalInboxLen, results: [] };
@@ -129,7 +129,7 @@ export class ActivityService {
         creation_datetime: r.creation_datetime,
         gender: r.gender,
         title: this.inboxTitleGenerator(r.gender, r.grade_status),
-        is_seen: !r.has_not_seen,
+        seen: false,
       });
     });
 
@@ -229,6 +229,7 @@ export class ActivityService {
     const { pagination_key } = inboxFriendsPagination;
     const results: {
       total_results?: number;
+      count: number;
       results?: [
         {
           id: number;
@@ -248,7 +249,7 @@ export class ActivityService {
           creation_datetime?: Date;
         }?,
       ];
-    } = { total_results: totalInboxFriendsLen, results: [] };
+    } = { total_results: totalInboxFriendsLen, results: [], count: 100 };
 
     const feed = await this.searchService.activityFeed(
       user_id,
@@ -370,9 +371,7 @@ export class ActivityService {
               feedIdToDataDict[r.id].selected_u_last_name,
             ),
           ],
-          seen:
-            new Date(feedIdToDataDict[r.id].selection_time).getTime() >
-            lastFeedFetchTime,
+          seen: true,
           sub_title: feedIdToDataDict[r.id].prompt,
           title: `{0} received`,
           type: 'activity',
@@ -389,9 +388,7 @@ export class ActivityService {
           hint_text: null,
           hint_text_gender: null,
           names: notifIdToDataDict[r.id].names,
-          seen:
-            new Date(notifIdToDataDict[r.id].creation_datetime).getTime() >
-            lastFeedFetchTime,
+          seen: true,
           sub_title: null,
           title: notifIdToDataDict[r.id].text,
           type: 'notif',
@@ -528,6 +525,7 @@ export class ActivityService {
         title: `{0} received`,
         type: 'activity',
         user_ids: [r.id],
+        seen: true,
       });
     });
 

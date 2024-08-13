@@ -36,6 +36,8 @@ import { AllExceptionsFilter } from './middlewares/exception_handler';
 import { FeedNotifsModule } from './feed_notifs/feed_notifs.module';
 import { FcmHandlerModule } from './fcm-handler/fcm-handler.module';
 import { ShareDataModule } from './share-data/share-data.module';
+import { ReportModule } from './report/report.module';
+import { LinksDataModule } from './links_data/links_data.module';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
@@ -107,6 +109,10 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     FcmHandlerModule,
 
     ShareDataModule,
+
+    ReportModule,
+
+    LinksDataModule,
   ],
   controllers: [AppController],
   providers: [

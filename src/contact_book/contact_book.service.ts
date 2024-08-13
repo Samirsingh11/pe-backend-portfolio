@@ -105,7 +105,7 @@ export class ContactBookService {
     // suggestions generation
 
     const resultData = await this.inAppSuggestions(jwtDecoded.user_id, true);
-    let result = [];
+    let result = {};
 
     Object.keys(resultData).map((r) => {
       if (result[r] == null) {
@@ -116,6 +116,46 @@ export class ContactBookService {
     });
 
     console.log({ result });
+    result = {
+      '2 friends found': [
+        {
+          id: 1,
+          profile_pic: null,
+          initials: 'SS',
+          first_name: 'Samir',
+          last_name: 'Singh',
+          subtitle: '11 mutual friends',
+          tick: true,
+        },
+        {
+          id: 2,
+          profile_pic: null,
+          initials: 'S',
+          first_name: 'Samir',
+          last_name: null,
+          subtitle: '10 mutual friends',
+          tick: true,
+        },
+        {
+          id: 3,
+          profile_pic: null,
+          initials: 'A',
+          first_name: 'Aryan',
+          last_name: null,
+          subtitle: '5 mutual friends',
+          tick: true,
+        },
+        {
+          id: 4,
+          profile_pic: null,
+          initials: 'R',
+          first_name: 'Romil',
+          last_name: 'Singh',
+          subtitle: '1 mutual friends',
+          tick: false,
+        },
+      ],
+    };
 
     return result;
   }
@@ -643,9 +683,9 @@ with
       types.push(r);
     });
 
-    if (types.length) {
-      result[types[types.length - 1]]['continuous'] = true;
-    }
+    // if (types.length) {
+    //   result[types[types.length - 1]]['continuous'] = true;
+    // }
 
     return result;
   }
@@ -994,6 +1034,7 @@ with
       if (bulkUserData[r]) {
         result.results.push({
           id: r,
+          gradient_num: Math.floor(Math.random() * 2),
           initials: initialsGenerator(
             bulkUserData[r].first_name,
             bulkUserData[r].last_name,
@@ -1026,13 +1067,19 @@ with
       );
     }
 
-    result.results.push({
-      id: 1,
-      initials: 'ab',
-      title: 'abccc',
-      number: '1231231',
-      is_crossable: false,
-    });
+    if (result.results.length < profileSuggestionTotalLen) {
+      console.log('bb');
+      result.results.push({
+        id: 1,
+        initials: 'ab',
+        title: 'abccc',
+        gradient_num: Math.floor(Math.random() * 2),
+        number: '1231231',
+        is_crossable: false,
+      });
+    }
+
+    result.results.map((r) => console.log(r.id));
 
     return result;
   }
@@ -1071,6 +1118,7 @@ with
       results: {
         id?: number;
         number?: number;
+        invite_type?: number;
       }[];
     } = { total_result: inviteScreenLength, results: [] };
 
@@ -1107,6 +1155,7 @@ with
         result.results.push({
           id: r.number,
           number: numberDataDict[r.number],
+          invite_type: 3,
         });
       }
     });

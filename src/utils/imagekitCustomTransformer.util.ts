@@ -83,6 +83,7 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
   }
 
   if (path.includes('ik-t')) {
+    console.log({ path });
     return path;
   }
 
@@ -91,5 +92,7 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
     transformation: [configs],
   });
 
-  return ImagekitCustomExpiry(data, base_url);
+  const link = ImagekitCustomExpiry(data, base_url);
+  console.log({ link });
+  return link;
 };

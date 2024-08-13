@@ -13,4 +13,5 @@ export interface userTile {
   is_tick?: boolean;
   status?: RelationsStatusEnum;
   is_crossable: boolean;
+  gradient_num: number;
 }

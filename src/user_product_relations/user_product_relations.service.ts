@@ -188,39 +188,58 @@ export class UserProductRelationsService {
   async fetchCurrentProducts(
     userId: number,
     mainFeatureSub?: MainFeaturesEnum,
+    fromFe = false,
   ) {
+    let features;
     let params = [];
-    const features = await this.userProductRelationRepo.query(
-      `
-    select
-      ff.feature_category,
-      upr.count,
-      upr.expiry_time
-    from
-      user_product_relation upr
-      inner join feature ff on ff.id = upr.feature_id ${
-        mainFeatureSub ? `and ff.feature_category=$2` : ``
-      }
-    where
-      upr.user_id = $1
-      and upr.is_coin_product is not true
-      and (
-        CASE
-          WHEN upr.expiry_time is not null THEN upr.expiry_time > now()
-          ELSE true
-        end
-      )
-      and (
-        CASE
-          WHEN upr.count is not null then upr.count > 0
-          ELSE true
-        end
-      )
-      `,
-      [userId, mainFeatureSub].filter((r) => {
-        if (r) return r;
-      }),
-    );
+    if (fromFe) {
+      features = await this.userProductRelationRepo.query(
+        `
+        select
+          ff.feature_category,
+          upr.count,
+          upr.expiry_time
+        from
+          feature ff
+          left join user_product_relation upr on upr.user_id = $1
+          and upr.feature_id = ff.id
+          and upr.is_coin_product is not true
+        `,
+        [userId],
+      );
+    } else {
+      features = await this.userProductRelationRepo.query(
+        `
+      select
+        ff.feature_category,
+        upr.count,
+        upr.expiry_time
+      from
+        user_product_relation upr
+        inner join feature ff on ff.id = upr.feature_id ${
+          mainFeatureSub ? `and ff.feature_category=$2` : ``
+        }
+      where
+        upr.user_id = $1
+        and upr.is_coin_product is not true
+        and (
+          CASE
+            WHEN upr.expiry_time is not null THEN upr.expiry_time > now()
+            ELSE true
+          end
+        )
+        and (
+          CASE
+            WHEN upr.count is not null then upr.count > 0
+            ELSE true
+          end
+        )
+        `,
+        [userId, mainFeatureSub].filter((r) => {
+          if (r) return r;
+        }),
+      );
+    }
 
     let result: { [key: string]: { count: number; expiry: number } } = {};
 

@@ -683,6 +683,14 @@ where
   }
 
   async getPolls(jwtDecoded: jwtResponseInterface) {
+    const colors = [
+      '#1AD3FF',
+      '#C87FFF',
+      '#FC669E',
+      '#FF8736',
+      '#FF8736',
+      '#FF8736',
+    ];
     let user_data = (
       await this.questionsRepo.query(
         `select um.next_polls_in,um.creation_datetime from user_master um where um.id=$1`,
@@ -820,7 +828,7 @@ where
           ...(unAttemptedQuestionsDict[que.id] || {}),
           id: que.id,
           can_rewind: true,
-          color: '#007BFF',
+          color: colors[Math.floor(Math.random() * colors.length)],
           emoji: que.emoji,
           prompt: que.prompt,
           set_no: questionSeriesSlot(que.shuffle_count),
@@ -1109,7 +1117,7 @@ where
       options = options.slice(0, 4);
 
       to_return.result.push({
-        color: '#007BFF',
+        color: colors[Math.floor(Math.random() * colors.length)],
         emoji: question.emoji,
         img_url: question.image_url,
         prompt: question.prompt,

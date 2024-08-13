@@ -17,6 +17,7 @@ import {
 import { UpdateQuestionDto } from './dto/update-question.dto';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
+import { randomRangeSleep } from '../utils/sleep.util';
 
 @Controller('polls')
 export class QuestionsController {
@@ -25,6 +26,12 @@ export class QuestionsController {
   @Get()
   getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
     return this.questionsService.getPolls(jwtDecoded);
+  }
+
+  @Post('share')
+  async getData(@Body() bb: any) {
+    console.log({ bb });
+    await randomRangeSleep(10, 5);
   }
 
   @Post('options')

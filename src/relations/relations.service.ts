@@ -641,6 +641,7 @@ where
         const user = userData[+r];
         result.results.push({
           id: user.id,
+          gradient_num: Math.floor(Math.random() * 2),
           first_name: user.first_name,
           last_name: user.last_name,
           profile_pic: user.profile_pic,

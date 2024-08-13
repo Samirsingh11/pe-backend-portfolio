@@ -23,6 +23,8 @@ export class UserProductRelationsController {
   async userProductRelations(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
     return this.userProductRelationsService.fetchCurrentProducts(
       jwtDecoded.user_id,
+      undefined,
+      true,
     );
   }
 }

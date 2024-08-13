@@ -22,4 +22,16 @@ export class ImgHelperController {
       uploadImage.type,
     );
   }
+
+  @Post('invite_card')
+  uploadInviteCard(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() uploadImage: UploadImage,
+  ) {
+    console.log({ uploadImage });
+    return this.imgHelperService.generatePreSignedPutUrlInvite(
+      (jwtDecoded.user_id + 'share' + uploadImage.meta.num).toString(),
+      uploadImage.type,
+    );
+  }
 }
