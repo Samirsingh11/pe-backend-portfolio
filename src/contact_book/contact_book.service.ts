@@ -548,6 +548,7 @@ with
           id: +r.number,
           number: numbers_dict[r.number],
           subtitle: `${r.mutuals} mutual friends`,
+          invite_type: Math.floor(Math.random() * 3) + 1,
         });
       });
     }
@@ -1155,7 +1156,7 @@ with
         result.results.push({
           id: r.number,
           number: numberDataDict[r.number],
-          invite_type: 3,
+          invite_type: Math.floor(Math.random() * 3) + 1,
         });
       }
     });
