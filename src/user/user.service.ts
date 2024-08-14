@@ -221,7 +221,7 @@ export class UserService {
       if (user) {
         let friend_obj: Partial<User> = {
           id: user.id,
-          first_name: user.first_name,
+          first_name: user.first_name || 'Yap User',
           last_name: user.last_name,
           gender: user.gender,
           profile_pic: ImagekitCustomTransformer(user.profile_pic, {}),

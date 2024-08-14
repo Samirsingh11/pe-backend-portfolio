@@ -113,4 +113,10 @@ export class TransactionPlan {
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 50 })
   third_party_resource_id: string;
+
+  @Column({ nullable: true, default: null })
+  prefix_price_text: string;
+
+  @Column({ nullable: true, default: null })
+  suffic_price_text: string;
 }

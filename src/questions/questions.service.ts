@@ -149,48 +149,61 @@ where
     if (!influencer_ids.length) {
       return result;
     }
-    let influencerData = [
-      {
-        id: 1,
+    let influencerData: {
+      [id: number]: {
+        id: number;
+        referrer_id: number;
+        img_url: string;
+        name: string;
+        type: OptionTypeEnum;
+        number: number;
+      };
+    } = {
+      111: {
+        id: 111,
+        referrer_id: 111,
         img_url:
           'https://portfolio.example.invalid/user_profile_pic/TAnmay.png',
-        name: 'Tanmay Bhat',
+        name: 'Josh West',
         type: OptionTypeEnum.influencer,
         number: 999999999,
       },
-      {
-        id: 2,
+      112: {
+        id: 112,
+        referrer_id: 112,
         img_url:
           'https://portfolio.example.invalid/user_profile_pic/CArry.png',
-        name: 'Carry  Minati',
+        name: 'Ryan Adams',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
       },
-      {
-        id: 3,
+      113: {
+        id: 113,
+        referrer_id: 113,
         img_url:
           'https://portfolio.example.invalid/user_profile_pic/Bb.png',
-        name: 'Bhuvan Bam',
+        name: 'Sydney William',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
       },
-      {
-        id: 4,
+      114: {
+        id: 114,
+        referrer_id: 114,
         img_url:
           'https://portfolio.example.invalid/user_profile_pic/Sara.png',
-        name: 'Sara Ali Khan',
+        name: 'Iris Ray',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
       },
-    ];
+    };
 
     influencer_ids.map((r) => {
       if (influencerData[r - 1]) {
-        result[r] = influencerData[r - 1];
+        result[r] = influencerData[r];
       }
     });
 
-    return result;
+    return influencerData;
   }
 
   async fetchOptionsData(

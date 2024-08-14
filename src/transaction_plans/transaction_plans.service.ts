@@ -27,6 +27,8 @@ export class TransactionPlansService {
   tp.price,
   tp.show_discount,
   tp.apple_product_id,
+  tp.prefix_price_text,
+  tp.suffic_price_text,
 	ff.feature_category
 from
   transaction_plan tp
@@ -72,9 +74,9 @@ where
         price: mainPrice,
         discounted_price: discountedPrice,
         is_main_screen: [1, 7, 8, 9, 16].includes(r.id),
-        prefix_price_text: 'upgrade for',
+        prefix_price_text: r.prefix_price_text || 'upgrade for',
         product_main_category: r.feature_category,
-        suffic_price_text: null,
+        suffic_price_text: r.suffic_price_text,
         type: r.product_type,
       });
     });
