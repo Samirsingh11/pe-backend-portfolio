@@ -39,6 +39,7 @@ import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { userTile } from '../user/interfaces/user.interface';
 import { isEmail } from 'class-validator';
+import { randomRangeSleep } from '../utils/sleep.util';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -115,14 +116,15 @@ export class ContactBookService {
       result[r] = resultData[r].results;
     });
 
-    console.log({ result });
+    await randomRangeSleep(10, 10);
+
     result = {
       '2 friends found': [
         {
           id: 1,
           profile_pic: null,
           initials: 'SS',
-          first_name: 'Samir',
+          first_name: 'Ajeet',
           last_name: 'Singh',
           subtitle: '11 mutual friends',
           tick: true,
@@ -132,27 +134,8 @@ export class ContactBookService {
           profile_pic: null,
           initials: 'S',
           first_name: 'Samir',
-          last_name: null,
           subtitle: '10 mutual friends',
           tick: true,
-        },
-        {
-          id: 3,
-          profile_pic: null,
-          initials: 'A',
-          first_name: 'Aryan',
-          last_name: null,
-          subtitle: '5 mutual friends',
-          tick: true,
-        },
-        {
-          id: 4,
-          profile_pic: null,
-          initials: 'R',
-          first_name: 'Romil',
-          last_name: 'Singh',
-          subtitle: '1 mutual friends',
-          tick: false,
         },
       ],
     };
@@ -264,7 +247,7 @@ FROM
             }`,
           );
         } else {
-          console.log('dd');
+          // console.log('dd');
         }
       });
     });
@@ -983,9 +966,6 @@ with
 
     // other user id context
     const { pagination_key, other_user_id } = profileSuggestionsDto;
-    console.log(other_user_id);
-
-    console.log({ pagination_key });
 
     let result: {
       max_results: number;
@@ -1069,7 +1049,6 @@ with
     }
 
     if (result.results.length < profileSuggestionTotalLen) {
-      console.log('bb');
       result.results.push({
         id: 1,
         initials: 'ab',
@@ -1079,8 +1058,6 @@ with
         is_crossable: false,
       });
     }
-
-    result.results.map((r) => console.log(r.id));
 
     return result;
   }
@@ -1242,7 +1219,6 @@ with
   }
 
   async hideProfileSuggestions(userId: number) {
-    console.log('call');
     const untilMilis = (Math.random() * (2 * 60) + 30) * 60 * 10000;
     const now = new Date();
     const until = new Date(now.getTime() + untilMilis);
@@ -1265,7 +1241,6 @@ with
       pagination_key: pagination_key,
     });
 
-    console.log(data);
     return data;
   }
 }
