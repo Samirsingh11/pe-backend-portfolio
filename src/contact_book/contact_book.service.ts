@@ -126,7 +126,7 @@ export class ContactBookService {
           initials: 'SS',
           first_name: 'Ajeet',
           last_name: 'Singh',
-          subtitle: '11 mutual friends',
+          // subtitle: '11 mutual friends',
           tick: true,
         },
         {
@@ -134,7 +134,7 @@ export class ContactBookService {
           profile_pic: null,
           initials: 'S',
           first_name: 'Samir',
-          subtitle: '10 mutual friends',
+          // subtitle: '10 mutual friends',
           tick: true,
         },
       ],
