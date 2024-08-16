@@ -10,6 +10,7 @@ import {
   recieptExtractPurchaseId,
 } from './utils/apple_iap_helper.util';
 import { jwtDecode } from 'jwt-decode';
+import { prepareKeys } from './utils/prepare_keys';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {

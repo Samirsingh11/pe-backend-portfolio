@@ -130,10 +130,8 @@ VALUES
 
       if (i % 50 == 0 && i > 1) {
         await randomRangeSleep(5, 5);
-        console.log(`starting: ${i} ${data.length} ${i / data.length} `);
         await Promise.allSettled(promises);
         promises = [];
-        console.log(`completing: ${i} ${data.length} ${i / data.length} `);
       }
     }
 
@@ -1604,12 +1602,12 @@ VALUES
       }
     });
 
-    console.log(
-      Object.keys(data_to_return).map((r) => {
-        console.log(r);
-        data_to_return[r].result.map((r) => console.log(r.first_name));
-      }),
-    );
+    // console.log(
+    //   Object.keys(data_to_return).map((r) => {
+    //     console.log(r);
+    //     data_to_return[r].result.map((r) => console.log(r.first_name));
+    //   }),
+    // );
 
     return data_to_return;
     //   {
@@ -2178,7 +2176,6 @@ VALUES
   }
 
   async numberSearch(user_id: number, numbers: string[]) {
-    console.log(numbers);
     const response: { number: string; mutuals: string }[] = [];
     if (!numbers.length) {
       return response;

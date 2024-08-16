@@ -326,9 +326,7 @@ where
             null,
             contact_data_dict[otp.referrer_id].name,
           );
-          if (contact_data_dict[otp.referrer_id].ci_id == 860) {
-            console.log('ue');
-          }
+
           otp.referrer_id = contact_data_dict[otp.referrer_id].ci_id;
           break;
         case OptionTypeEnum.incontact:
@@ -523,7 +521,6 @@ where
     );
 
     const nextRange = options[0].shuffle_count + 1;
-    console.log({ nextRange }, 'slot: ', questionSeriesSlot(nextRange));
 
     let selectedRange = options.slice(
       questionSeriesSlot(nextRange) * 4 - 4,
@@ -850,10 +847,6 @@ where
           worth: 24,
         };
 
-        if (que.id == 224) {
-          console.log('yp');
-        }
-
         let toCheckWithId = que.option_id;
         if (
           !activityIdToOptionIdDict[que.id] ||
@@ -867,15 +860,6 @@ where
               unAttemptedQuestionsDict[que.id].options = [];
             }
             let max = questionSeriesSlot(que.shuffle_count) * 4;
-
-            if (que.id == 224) {
-              console.log(
-                `shuffle_count: ${que.shuffle_count}`,
-                `ord: ${que.order}`,
-                { max },
-                (que.order - (max - 3)) % 4,
-              );
-            }
 
             unAttemptedQuestionsDict[que.id].options[
               (que.order - (max - 3)) % 4

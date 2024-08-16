@@ -43,8 +43,6 @@ export class ImgHelperService {
         expires: Date.now() + URL_EXPIRATION_TIME * 1000,
       });
 
-    console.log(data[0]);
-
     return data[0];
   }
 }

@@ -12,13 +12,14 @@ export class AppController {
     return {
       lateInitInstaAppId: '',
       settingsScreenShareText: 'share the app',
+      mixPannelToken: '',
     };
   }
 
   @SkipAuth()
   @Post('events')
   async events(@Body() body) {
-    console.log({ body });
+    console.log({ body }, body.meta);
   }
 
   @Post('otp')

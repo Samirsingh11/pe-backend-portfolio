@@ -34,7 +34,7 @@ export class UserController {
     if (token) {
       tokenInfo = CustomJwtStrategyVerifier(token);
     }
-    console.log({ token });
+    // console.log({ token });
     return this.userService.updateLocation();
   }
 

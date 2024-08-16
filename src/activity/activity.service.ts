@@ -347,10 +347,6 @@ export class ActivityService {
 
     feed.map((r) => {
       if (r.type == 'activity') {
-        console.log(
-          lastFeedFetchTime,
-          new Date(feedIdToDataDict[r.id].selection_time).getTime(),
-        );
         results.results.push({
           id: Math.floor(Math.random() * 10000) + r.id,
           creation_datetime: feedIdToDataDict[r.id].selection_time,
@@ -378,10 +374,6 @@ export class ActivityService {
           user_ids: [feedIdToDataDict[r.id].selected_u_id],
         });
       } else {
-        console.log(
-          lastFeedFetchTime,
-          new Date(notifIdToDataDict[r.id].creation_datetime).getTime(),
-        );
         results.results.push({
           id: Math.floor(Math.random() * 10000) + r.id,
           creation_datetime: notifIdToDataDict[r.id].creation_datetime,
@@ -430,7 +422,6 @@ export class ActivityService {
       await this.setLastActivityFetchTime(user_id, new Date(feed[0]?.time));
     }
 
-    console.log(results.results);
     return results;
   }
 
@@ -785,8 +776,6 @@ export class ActivityService {
         } returning id`,
         [activityId],
       );
-
-      console.log(data[1]);
 
       if (data[1])
         await this.userProductRelationsService.productHandler(

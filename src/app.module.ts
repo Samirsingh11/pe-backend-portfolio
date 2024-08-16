@@ -1,4 +1,10 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import {
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  OnModuleInit,
+  ValidationPipe,
+} from '@nestjs/common';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -38,11 +44,17 @@ import { FcmHandlerModule } from './fcm-handler/fcm-handler.module';
 import { ShareDataModule } from './share-data/share-data.module';
 import { ReportModule } from './report/report.module';
 import { LinksDataModule } from './links_data/links_data.module';
+import { CryptoMiddleware } from './middlewares/crypto_middleware';
+import { KeyVaultService } from './utils/key_vault/key_vault.service';
+import { KeyVault } from './utils/key_vault/entities/key_vault.entity';
+import { KeyVaultModule } from './utils/key_vault/key_vault.module';
+import { KeyVaultController } from './utils/key_vault/key_vault.controller';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
 @Module({
   imports: [
+    TypeOrmModule.forFeature([KeyVault]),
     LoggerModule.forRoot({
       type:
         configService.getValue('ENV') === 'dev' ? 'Debug' : 'Gcp-Cloud-Logs',
@@ -114,9 +126,10 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
     LinksDataModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, KeyVaultController],
   providers: [
     AppService,
+    KeyVaultService,
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
@@ -135,4 +148,8 @@ let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
     },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CryptoMiddleware).forRoutes('*');
+  }
+}

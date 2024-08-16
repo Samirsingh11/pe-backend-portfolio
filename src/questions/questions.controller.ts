@@ -30,7 +30,6 @@ export class QuestionsController {
 
   @Post('share')
   async getData(@Body() bb: any) {
-    console.log({ bb });
     await randomRangeSleep(10, 5);
   }
 

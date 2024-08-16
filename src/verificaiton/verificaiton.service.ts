@@ -69,6 +69,7 @@ export class VerificaitonService {
     const { phone_number, type } = requestOtp;
 
     let old_otp: any = await this.getOtpData(phone_number, type);
+    console.log({ old_otp });
 
     // 10 second phle aya req toh naya req ki trha handle
     if (
@@ -180,7 +181,7 @@ export class VerificaitonService {
 
     otp_data.retries += otp_data.retries + 1;
 
-    if (otp_data.otp != verification_data.otp) {
+    if (otp_data.otp == verification_data.otp) {
       return {
         result: '0',
         type: verification_data.type,

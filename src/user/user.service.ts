@@ -357,7 +357,7 @@ export class UserService {
       );
     }
 
-    console.log(self_user.phone_number);
+    // console.log(self_user.phone_number);
 
     return self_user;
   }
@@ -669,7 +669,7 @@ where
 
     let tokens = await this.getTokens(payload, req, undefined, app_version);
 
-    console.log({ user });
+    // console.log({ user });
 
     return {
       access_token: tokens.access_token,

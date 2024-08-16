@@ -112,7 +112,7 @@ where
             btn_text: 'send',
           },
           friends_page: {
-            title: 'send a DRIP to your crush directly',
+            title: 'send a YAP to your crush directly',
             subtitle: 'select someone to send a YAP',
             search_field_page: 'search friends',
             btn_text: 'send',

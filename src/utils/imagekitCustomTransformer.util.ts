@@ -57,7 +57,6 @@ const ImagekitCustomExpiry = (
   }
   data = data + 'ik-s=' + signature;
 
-  console.log({ data });
   return data;
 };
 
@@ -83,7 +82,6 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
   }
 
   if (path.includes('ik-t')) {
-    console.log({ path });
     return path;
   }
 
@@ -93,6 +91,5 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
   });
 
   const link = ImagekitCustomExpiry(data, base_url);
-  console.log({ link });
   return link;
 };

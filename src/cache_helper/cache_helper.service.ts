@@ -41,6 +41,9 @@ export class CacheHelperService {
   public hideProfileSuggestions = 'hideProfileSuggestions_';
   public processingTransaction = 'processing_transaction_';
   public blockedRelationsPagination = 'blocked_relations_pagination_';
+  public credsQuad = 'creds_quad_';
+  public credsQuadEnc = 'creds_quad_enc_';
+  public credsQuadEncTime = 'creds_quad_enc_time_';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {
@@ -85,7 +88,6 @@ export class CacheHelperService {
   }
 
   async hset(key: string, data: {}, ttl?: number) {
-    console.log(data);
     await this.cacheManager.hset(key, data);
     if (ttl) {
       await this.cacheManager.expire(key, ttl);
