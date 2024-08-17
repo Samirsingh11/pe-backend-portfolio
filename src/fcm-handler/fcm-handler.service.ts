@@ -29,6 +29,10 @@ export class FcmHandlerService {
         ['user_id'],
       );
     } catch (e) {
+      await this.FcmHandlerRepo.query(
+        `delete from fcm_handler where fcm_handler.user_id=$1`,
+        [user_id],
+      );
       await this.FcmHandlerRepo.upsert(
         {
           user_id: user_id,
