@@ -247,6 +247,7 @@ WHERE
       exists_data
   )
 ),
+del_old_data as (delete from key_vault where user_id=$2 and quad=$4),
 updt_data as (
 UPDATE
   key_vault
