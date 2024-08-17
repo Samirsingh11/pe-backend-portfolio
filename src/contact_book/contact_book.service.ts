@@ -77,10 +77,10 @@ export class ContactBookService {
     createContactsInfoDto: CreateContactsInfoDto,
   ) {
     // this func will be ran using worker
-    // await this.uploadContactHandler({
-    //   user_id: jwtDecoded.user_id,
-    //   contact: JSON.stringify(createContactsInfoDto),
-    // });
+    await this.uploadContactHandler({
+      user_id: jwtDecoded.user_id,
+      contact: JSON.stringify(createContactsInfoDto),
+    });
     let key =
       this.cacheHelperService.contacts_data_u +
       jwtDecoded.user_id +
