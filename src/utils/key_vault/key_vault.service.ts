@@ -159,19 +159,45 @@ export class KeyVaultService {
 
     if (setForUser) {
       await this.keyVaultRepo.manager.transaction(async (qq) => {
-        await qq.query(
-          `
-        UPDATE
-          key_vault
-        set
-          user_id = $1
-        where
-          ref_id = $2
-          and quad = $3
-          RETURNING creation_datetime
-          `,
-          [user_id, device_id, quad],
-        );
+        // await qq.query(
+        //   `
+        // UPDATE
+        //   key_vault
+        // set
+        //   user_id = $1
+        // where
+        //   ref_id = $2
+        //   and quad = $3
+        //   RETURNING creation_datetime
+        //   `,
+        //   [user_id, device_id, quad],
+        // );
+        try {
+          await qq.upsert(
+            KeyVault,
+            {
+              user_id: user_id,
+              quad: quad,
+              ref_id: device_id,
+            },
+            ['ref_id', 'quad'],
+          );
+        } catch (e) {
+          await qq.query(`delete from key_vault where ref_id=$1 and quad=$2`, [
+            device_id,
+            quad,
+          ]);
+
+          await qq.upsert(
+            KeyVault,
+            {
+              user_id: user_id,
+              quad: quad,
+              ref_id: device_id,
+            },
+            ['user_id', 'quad'],
+          );
+        }
         await setForUserExec();
       });
     }
