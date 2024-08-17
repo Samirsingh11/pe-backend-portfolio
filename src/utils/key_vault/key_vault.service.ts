@@ -178,15 +178,20 @@ export class KeyVaultService {
           quad,
         ]);
 
-        await qq.upsert(
-          KeyVault,
-          {
-            user_id: user_id,
-            quad: quad,
-            ref_id: device_id,
-          },
-          ['user_id', 'quad'],
+        await qq.query(
+          `INSERT INTO key_vault(user_id,quad,ref_id) VALUES ($1,$2,$3) ON CONFLICT ("user_id","quad") where user_id is not null DO NOTHING`,
+          [user_id, quad, device_id],
         );
+
+        // await qq.upsert(
+        //   KeyVault,
+        //   {
+        //     user_id: user_id,
+        //     quad: quad,
+        //     ref_id: device_id,
+        //   },
+        //   ['user_id', 'quad'],
+        // );
         await setForUserExec();
       });
     }
