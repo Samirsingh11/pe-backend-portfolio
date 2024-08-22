@@ -977,6 +977,10 @@ where
       // @ts-ignore
       to_return.result = shuffle(to_return.result);
 
+      to_return.result.map((r) => {
+        r.options.map((rrr) => console.log(rrr.img_url));
+      });
+
       return to_return;
     }
 
