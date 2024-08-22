@@ -1114,7 +1114,7 @@ where
       // }
 
       if (options.length < 4) {
-        const influencers = this.getInfluencerData([]);
+        const influencers = await this.getInfluencerData([]);
         let influencers_list = [];
         Object.keys(influencers).map((r) =>
           influencers_list.push(influencers[r]),
