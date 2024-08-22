@@ -1307,6 +1307,10 @@ where
       });
     }
 
+    to_return.result.map((r) => {
+      r.options.map((rrr) => console.log(rrr.img_url));
+    });
+
     return to_return;
   }
 
