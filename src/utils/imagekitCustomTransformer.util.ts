@@ -87,7 +87,15 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
 
   data = imageKitInstanceMainBucket.url({
     path: path,
-    transformation: [configs],
+    transformation: [
+      {
+        width: 104,
+        height: 104,
+        focus: 'auto',
+        format: 'webp',
+        progressive: true,
+      },
+    ],
   });
 
   const link = ImagekitCustomExpiry(data, base_url);
