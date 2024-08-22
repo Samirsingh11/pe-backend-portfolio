@@ -146,9 +146,6 @@ where
         number: number;
       };
     } = {};
-    if (!influencer_ids.length) {
-      return result;
-    }
     let influencerData: {
       [id: number]: {
         id: number;
@@ -162,8 +159,10 @@ where
       111: {
         id: 111,
         referrer_id: 111,
-        img_url:
-          'https://portfolio.example.invalid/user_profile_pic/TAnmay.png',
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-n1y2lcvtv387wiouacjmes1n.jpg',
+          {},
+        ),
         name: 'Josh West',
         type: OptionTypeEnum.influencer,
         number: 999999999,
@@ -171,8 +170,10 @@ where
       112: {
         id: 112,
         referrer_id: 112,
-        img_url:
-          'https://portfolio.example.invalid/user_profile_pic/CArry.png',
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-n3gkp4stthq8betqpywuyi4z.jpg',
+          {},
+        ),
         name: 'Ryan Adams',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
@@ -180,8 +181,7 @@ where
       113: {
         id: 113,
         referrer_id: 113,
-        img_url:
-          'https://portfolio.example.invalid/user_profile_pic/Bb.png',
+        img_url: ImagekitCustomTransformer('ew4lzw4mmgfowqixenxl.jpg', {}),
         name: 'Sydney William',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
@@ -189,19 +189,60 @@ where
       114: {
         id: 114,
         referrer_id: 114,
-        img_url:
-          'https://portfolio.example.invalid/user_profile_pic/Sara.png',
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-f2ahr4gcoglgn598ufrmqduf.jpg',
+          {},
+        ),
         name: 'Iris Ray',
+        type: OptionTypeEnum.influencer,
+        number: 9999999999,
+      },
+      115: {
+        id: 115,
+        referrer_id: 115,
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-xwj509kkjhtbaq1u0afy3ysi.jpg',
+          {},
+        ),
+        name: 'Timothy',
+        type: OptionTypeEnum.influencer,
+        number: 999999999,
+      },
+      116: {
+        id: 116,
+        referrer_id: 116,
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-y4lq5lqfil68lv0f63hm1ok8.jpg',
+          {},
+        ),
+        name: 'Damian',
+        type: OptionTypeEnum.influencer,
+        number: 9999999999,
+      },
+      117: {
+        id: 117,
+        referrer_id: 117,
+        img_url: ImagekitCustomTransformer(
+          'glif-realistic-photo-generator-yap-8e4d729a2c-wooizjculr83kgxnjvsmuzkp.jpg',
+          {},
+        ),
+        name: 'Hannah',
+        type: OptionTypeEnum.influencer,
+        number: 9999999999,
+      },
+      118: {
+        id: 118,
+        referrer_id: 118,
+        img_url: ImagekitCustomTransformer('xjrmduxilqrk6ew2eby8.jpg', {}),
+        name: 'Mia',
         type: OptionTypeEnum.influencer,
         number: 9999999999,
       },
     };
 
-    influencer_ids.map((r) => {
-      if (influencerData[r - 1]) {
-        result[r] = influencerData[r];
-      }
-    });
+    if (!influencer_ids.length) {
+      return influencerData;
+    }
 
     return influencerData;
   }
@@ -1050,64 +1091,72 @@ where
         }
       }
 
-      if (random_friends.length) {
-        random_friends.slice(0, 4).map((r) => {
-          options.push({
-            id: null,
-            referrer_id: r,
-            type: OptionTypeEnum.friend,
-          });
-        });
-      }
+      // if (random_friends.length) {
+      //   random_friends.slice(0, 4).map((r) => {
+      //     options.push({
+      //       id: null,
+      //       referrer_id: r,
+      //       type: OptionTypeEnum.friend,
+      //     });
+      //   });
+      // }
+
+      // if (options.length < 4) {
+      //   random_contacts.slice(0, 4).map((r) => {
+      //     options.push({
+      //       referrer_id: r?.on_app_id || r?.number,
+      //       id: null,
+      //       type: r?.on_app_id
+      //         ? OptionTypeEnum.incontact
+      //         : OptionTypeEnum.contact,
+      //     });
+      //   });
+      // }
 
       if (options.length < 4) {
-        random_contacts.slice(0, 4).map((r) => {
-          options.push({
-            referrer_id: r?.on_app_id || r?.number,
-            id: null,
-            type: r?.on_app_id
-              ? OptionTypeEnum.incontact
-              : OptionTypeEnum.contact,
-          });
-        });
-      }
-
-      if (options.length < 4) {
+        const influencers = this.getInfluencerData([]);
+        let influencers_list = [];
+        Object.keys(influencers).map((r) =>
+          influencers_list.push(influencers[r]),
+        );
+        influencers_list = shuffle(influencers_list);
+        influencers_list = influencers_list.splice(0, 4);
         options.push(
-          ...[
-            {
-              referrer_id: 111,
-              img_url:
-                'https://portfolio.example.invalid/user_profile_pic/TAnmay.png',
-              name: 'Tanmay Bhat',
-              type: OptionTypeEnum.influencer,
-              number: 999999999,
-            },
-            {
-              referrer_id: 112,
-              img_url:
-                'https://portfolio.example.invalid/user_profile_pic/CArry.png',
-              name: 'Carry  Minati',
-              type: OptionTypeEnum.influencer,
-              number: 9999999999,
-            },
-            {
-              referrer_id: 113,
-              img_url:
-                'https://portfolio.example.invalid/user_profile_pic/Bb.png',
-              name: 'Bhuvan Bam',
-              type: OptionTypeEnum.influencer,
-              number: 9999999999,
-            },
-            {
-              referrer_id: 114,
-              img_url:
-                'https://portfolio.example.invalid/user_profile_pic/Sara.png',
-              name: 'Sara Ali Khan',
-              type: OptionTypeEnum.influencer,
-              number: 9999999999,
-            },
-          ],
+          ...influencers_list,
+          // ...[
+          //   {
+          //     referrer_id: 111,
+          //     img_url:
+          //       'https://portfolio.example.invalid/user_profile_pic/TAnmay.png',
+          //     name: 'Tanmay Bhat',
+          //     type: OptionTypeEnum.influencer,
+          //     number: 999999999,
+          //   },
+          //   {
+          //     referrer_id: 112,
+          //     img_url:
+          //       'https://portfolio.example.invalid/user_profile_pic/CArry.png',
+          //     name: 'Carry  Minati',
+          //     type: OptionTypeEnum.influencer,
+          //     number: 9999999999,
+          //   },
+          //   {
+          //     referrer_id: 113,
+          //     img_url:
+          //       'https://portfolio.example.invalid/user_profile_pic/Bb.png',
+          //     name: 'Bhuvan Bam',
+          //     type: OptionTypeEnum.influencer,
+          //     number: 9999999999,
+          //   },
+          //   {
+          //     referrer_id: 114,
+          //     img_url:
+          //       'https://portfolio.example.invalid/user_profile_pic/Sara.png',
+          //     name: 'Sara Ali Khan',
+          //     type: OptionTypeEnum.influencer,
+          //     number: 9999999999,
+          //   },
+          // ],
         );
       }
 
