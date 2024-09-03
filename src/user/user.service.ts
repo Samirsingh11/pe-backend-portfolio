@@ -960,6 +960,114 @@ FROM
     });
   }
 
+  async getUserIdsFromNumberIds(number_ids: number[]) {
+    let promises = [];
+
+    number_ids.map((r) => {
+      promises.push(
+        this.cacheHelperService.redisFetch(
+          this.cacheHelperService.numberIdToUserId + r,
+        ),
+      );
+    });
+
+    const resolved = await Promise.all(promises);
+
+    const toFetchFromDb = [];
+
+    const toReturnMap = {};
+
+    resolved.map((r, idx) => {
+      if (!r) {
+        toFetchFromDb.push(number_ids[idx]);
+      } else {
+        toReturnMap[number_ids[idx]] = r;
+      }
+    });
+
+    if (toFetchFromDb?.length) {
+      const dbResult = await this.userRepo.query(
+        `
+
+      select um.id,um.phone_number_id from user_master um where um.phone_number_id In (${toFetchFromDb.map(
+        (r, idx) => `$${idx + 1}`,
+      )}) and um.is_deactivated is not null and um.is_banned is not null and um.has_not_seen_onboarding_screen is not true
+          `,
+        [toFetchFromDb],
+      );
+
+      promises = [];
+      for (let i = 0; i < dbResult.length; i++) {
+        const data = dbResult[i];
+        promises.push(
+          this.cacheHelperService.redisAdd(
+            this.cacheHelperService.numberIdToUserId + data.phone_number_id,
+            data.id,
+            30 * 60 * 1000,
+          ),
+        );
+
+        toReturnMap[data.phone_number_id] = data.id;
+      }
+    }
+
+    return toReturnMap;
+  }
+
+  async getnumberIdtoUserId(user_ids: number[]) {
+    let promises = [];
+
+    user_ids.map((r) => {
+      promises.push(
+        this.cacheHelperService.redisFetch(
+          this.cacheHelperService.userIdToNumberId + r,
+        ),
+      );
+    });
+
+    const resolved = await Promise.all(promises);
+
+    const toFetchFromDb = [];
+
+    const toReturnMap = {};
+
+    resolved.map((r, idx) => {
+      if (!r) {
+        toFetchFromDb.push(user_ids[idx]);
+      } else {
+        toReturnMap[user_ids[idx]] = r;
+      }
+    });
+
+    if (toFetchFromDb?.length) {
+      const dbResult = await this.userRepo.query(
+        `
+
+      select um.id,um.phone_number_id from user_master um where um.id In (${toFetchFromDb.map(
+        (r, idx) => `$${idx + 1}`,
+      )}) and um.is_deactivated is not null and um.is_banned is not null and um.has_not_seen_onboarding_screen is not true
+          `,
+        [toFetchFromDb],
+      );
+
+      promises = [];
+      for (let i = 0; i < dbResult.length; i++) {
+        const data = dbResult[i];
+        promises.push(
+          this.cacheHelperService.redisAdd(
+            this.cacheHelperService.userIdToNumberId + data.id,
+            data.phone_number_id,
+            30 * 60 * 1000,
+          ),
+        );
+
+        toReturnMap[data.id] = data.phone_number_id;
+      }
+    }
+
+    return toReturnMap;
+  }
+
   async deactivateAccount(userId: number) {
     await this.userRepo.manager.transaction(async (qq) => {
       await qq.query(

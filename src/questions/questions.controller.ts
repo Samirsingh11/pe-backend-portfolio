@@ -41,6 +41,7 @@ export class QuestionsController {
     return this.questionsService.getMoreOptions(
       moreOptionsDto.activity_id,
       jwtDecoded.user_id,
+      jwtDecoded.is_new_user,
     );
   }
 
@@ -60,6 +61,6 @@ export class QuestionsController {
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() getQuestionsDto: GetQuestionsDto,
   ) {
-    return this.questionsService.getProductQuestion(1);
+    // return this.questionsService.getProductQuestion(1);
   }
 }

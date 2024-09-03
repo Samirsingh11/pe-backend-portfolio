@@ -2,12 +2,16 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  JoinColumn,
+  ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import {
   QuestionsGenreTypeEnum,
   QuestionsTargetTypeEnum,
 } from '../enums/questions.enum';
+import { QuestionCategory } from './questions_category.entity';
+import { QuestionSubCategory } from './questions_sub_category.entity';
 
 @Entity()
 export class Question {
@@ -43,6 +47,20 @@ export class Question {
     type: 'enum',
   })
   genre?: QuestionsGenreTypeEnum;
+
+  @Column({ nullable: false })
+  question_category_id: number;
+
+  @ManyToOne(() => QuestionCategory)
+  @JoinColumn({ name: 'question_category_id' })
+  question_category: QuestionCategory;
+
+  @Column({ nullable: true })
+  question_subcategory_id: number;
+
+  @ManyToOne(() => QuestionSubCategory)
+  @JoinColumn({ name: 'question_subcategory_id' })
+  question_subcategory: QuestionSubCategory;
 
   @CreateDateColumn()
   creation_datetime?: Date;

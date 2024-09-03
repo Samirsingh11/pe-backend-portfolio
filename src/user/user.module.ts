@@ -8,10 +8,21 @@ import { JwtModule } from '@nestjs/jwt';
 import { Constants } from '../auth/constants/jwt_constants.constant';
 import { SearchModule } from '../search/search.module';
 import { KeyVaultService } from '../utils/key_vault/key_vault.service';
+import { GoldenTimeData } from './entities/golden_time.entity';
+import { RevealToCategoryData } from './entities/reveal_to_category.entity';
+import { SkipToAttemptData } from './entities/skip_to_attempt.entity';
+import { UserPreferredCategories } from './entities/user_preferred_categories.entity';
+import { QuestionCategory } from '../questions/entities/questions_category.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User]),
+    TypeOrmModule.forFeature([
+      User,
+      GoldenTimeData,
+      RevealToCategoryData,
+      SkipToAttemptData,
+      UserPreferredCategories,
+    ]),
     forwardRef(() => CacheHelperModule),
     forwardRef(() => SearchModule),
   ],

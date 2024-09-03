@@ -16,12 +16,20 @@ import {
 import { ERROR_MESSAGE } from '../utils/error_message.util';
 import { expiryTimeCreator } from '../utils/expiry_time.util';
 import { mergeProducts } from '../utils/retries.util';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+  PowerUserEventTypes,
+} from '../cache_helper/cache_helper.service';
 
 @Injectable()
 export class UserProductRelationsService {
   constructor(
     @InjectRepository(UserProductRelation)
     private readonly userProductRelationRepo: Repository<UserProductRelation>,
+
+    @Inject(forwardRef(() => CacheHelperService))
+    private readonly cacheHelperService: CacheHelperService,
   ) {}
 
   async alotProductInTransaction(
@@ -268,16 +276,20 @@ export class UserProductRelationsService {
     expend = 1,
     manager: EntityManager,
   ) {
+    let allZero = true;
     const data = await manager.query(
       `
         select
           upr.id,
           upr.count,
-          upr.feature_id
+          upr.feature_id,
+          feature_category,
+          um.phone_number_id
         from
           user_product_relation upr
           inner join feature ff on ff.id = upr.feature_id
           and ff.feature_category = $2
+          left join user_master um on um.id = $1
         where
           upr.user_id = $1
           and (
@@ -323,6 +335,10 @@ export class UserProductRelationsService {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
     }
 
+    data.map((r) => {
+      allZero = r.count > 0 ? false : allZero;
+    });
+
     let promises = [];
 
     data.map((r) => {
@@ -343,5 +359,17 @@ export class UserProductRelationsService {
     });
 
     await Promise.all(promises);
+
+    if (allZero) {
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
+        `power_user_event_${userId}_${Math.random()}`,
+        {
+          event_type: PowerUserEventTypes.product_expired,
+          for_number_id: data[0]?.phone_number_id,
+          invited_number_id: null,
+        },
+        eventDataListenerNameEnum.power_user_event,
+      );
+    }
   }
 }

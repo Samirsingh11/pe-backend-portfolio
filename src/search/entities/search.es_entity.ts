@@ -243,3 +243,193 @@ export const InstitutionDocument = {
     },
   },
 };
+
+export const globalScores = {
+  settings: {
+    index: {
+      'sort.field': ['score', 'count'],
+      'sort.order': ['desc', 'desc'],
+    },
+  },
+  mappings: {
+    properties: {
+      number_id: {
+        type: 'keyword',
+      },
+      category: {
+        type: 'keyword',
+      },
+      score: {
+        type: 'double',
+      },
+      count: {
+        type: 'double',
+      },
+      on_app_id: {
+        type: 'keyword',
+      },
+    },
+  },
+};
+
+// TODO: update to this
+// number_id
+// category
+// last_choosen_time
+// is_premium
+// is_premium_week_end_time
+// is_premium_removed_time
+// reactivate_golden
+// has_invited
+// has_been_invited
+// total_premium_picked
+// total_picked
+
+export const specialUsersNew = {
+  mappings: {
+    properties: {
+      number_id: {
+        type: 'keyword',
+      },
+      category: {
+        type: 'keyword',
+      },
+      last_picked_time: {
+        type: 'date',
+        format: 'epoch_millis',
+      },
+      product_chance_interval: {
+        type: 'keyword',
+      },
+      total_chances_limit: {
+        type: 'integer',
+      },
+      user_types: {
+        type: 'keyword',
+      },
+      total_picked: {
+        type: 'integer',
+      },
+      last_temp_chances_update_at: {
+        type: 'date',
+        format: 'epoch_millis',
+      },
+      remove_key_at: {
+        type: 'date',
+        format: 'epoch_millis',
+      },
+      on_app_id: {
+        type: 'keyword',
+      },
+    },
+  },
+};
+
+// export const specialUsers = {
+//   settings: {
+//     index: {
+//       'sort.field': ['last_choosen_time', 'total_picked'],
+//       'sort.order': ['desc', 'desc'],
+//     },
+//   },
+//   mappings: {
+//     properties: {
+//       number_id: {
+//         type: 'keyword',
+//       },
+//       category: {
+//         type: 'keyword',
+//       },
+//       last_choosen_time: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       main_product_type: {
+//         type: 'keyword',
+//       },
+//       product_end_time: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       reactivate_product_max_time: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       reactivate_golden_time_start: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       reactivate_golden_time_end: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       has_invited: {
+//         type: 'integer',
+//       },
+//       has_been_invited: {
+//         type: 'integer',
+//       },
+//       total_premium_picked: {
+//         type: 'integer',
+//       },
+//       total_picked: {
+//         type: 'integer',
+//       },
+//       remove_key: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//     },
+//   },
+// };
+
+// export const powerUser = {
+//   settings: {
+//     index: {
+//       'sort.field': ['score', 'count'],
+//       'sort.order': ['desc', 'desc'],
+//     },
+//   },
+//   mappings: {
+//     properties: {
+//       number_id: {
+//         type: 'keyword',
+//       },
+//       category: {
+//         type: 'keyword',
+//       },
+//       count: {
+//         type: 'integer',
+//       },
+//       score: {
+//         type: 'double',
+//       },
+//       last_choosed_time: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       is_premium: {
+//         type: 'boolean',
+//       },
+//       is_premium_removed_time: {
+//         type: 'date',
+//         format: 'epoch_millis',
+//       },
+//       reactivate_golden: {
+//         type: 'boolean',
+//       },
+//       reactivate_normal: {
+//         type: 'boolean',
+//       },
+//       has_invited: {
+//         type: 'integer',
+//       },
+//       has_been_invited: {
+//         type: 'integer',
+//       },
+//       is_new: {
+//         type: 'boolean',
+//       },
+//     },
+//   },
+// };

@@ -18,6 +18,9 @@ export class IndividualContactDto {
   @IsString()
   phone: string;
 
+  @IsString()
+  country_code: string;
+
   @IsBoolean()
   is_valid: boolean;
 

@@ -15,7 +15,11 @@ import {
 import { SearchModule } from '../search/search.module';
 import { SearchService } from '../search/search.service';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
-import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+  U2uEventsTypes,
+} from '../cache_helper/cache_helper.service';
 import { ERROR_MESSAGE } from '../utils/error_message.util';
 import { UserService } from '../user/user.service';
 import { paginationHandler } from '../utils/pagination_handler.util';
@@ -415,6 +419,42 @@ select * from old_data left join u1 on true left join u2 on true
     }
     let action_plan = this.relationQueryHandler(action);
 
+    if (action_plan.status_1 == RelationsStatusEnum.sent) {
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+        `${self_user_id}_${friend_id}`,
+        {
+          event_type: U2uEventsTypes.sentRequest,
+          from_user_id: self_user_id,
+          to_user_id: friend_id,
+        },
+        eventDataListenerNameEnum.u2u_events,
+        new Date().getTime(),
+      );
+    } else if (action_plan.status_1 == RelationsStatusEnum.approved) {
+      await Promise.all([
+        this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+          `${self_user_id}_${friend_id}`,
+          {
+            event_type: U2uEventsTypes.approvedReq,
+            from_user_id: self_user_id,
+            to_user_id: friend_id,
+          },
+          eventDataListenerNameEnum.u2u_events,
+          new Date().getTime(),
+        ),
+        this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+          `${self_user_id}_${friend_id}`,
+          {
+            event_type: U2uEventsTypes.approvedReq,
+            from_user_id: friend_id,
+            to_user_id: self_user_id,
+          },
+          eventDataListenerNameEnum.u2u_events,
+          new Date().getTime(),
+        ),
+      ]);
+    }
+
     let result = { relation: null };
     switch (action_plan.type) {
       case 'insert':
@@ -590,6 +630,16 @@ where
     let [user, status] = await Promise.all([
       this.userService.findFriendUser(user_id),
       this.searchService.getUserRelations(self_user_id, [user_id]),
+      this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+        `${self_user_id}_${user_id}`,
+        {
+          event_type: U2uEventsTypes.profile_seen,
+          from_user_id: self_user_id,
+          to_user_id: user_id,
+        },
+        eventDataListenerNameEnum.u2u_events,
+        new Date().getTime(),
+      ),
     ]);
 
     return {
@@ -620,7 +670,7 @@ where
 
     const esResponse = await this.searchService.getDirectRelations(
       user_id,
-      RelationsStatusEnum.has_blocked,
+      [RelationsStatusEnum.has_blocked],
       prev_ids,
       'desc',
       blockedUserTotalLength,

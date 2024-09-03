@@ -18,7 +18,6 @@ import {
 import { UpdateActivityDto } from './dto/update-activity.dto';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
-import { PolicyType } from '@aws-sdk/client-cloudwatch-logs';
 
 @Controller('inbox')
 export class ActivityController {

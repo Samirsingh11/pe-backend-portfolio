@@ -27,7 +27,11 @@ import {
   MainFeaturesEnum,
 } from '../features/enums/features.enum';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
-import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+  PowerUserEventTypes,
+} from '../cache_helper/cache_helper.service';
 import { mergeProducts } from '../utils/retries.util';
 import { verifySignature } from '../utils/paypal_webhook_signature.util';
 import { jwtDecode } from 'jwt-decode';
@@ -1101,6 +1105,28 @@ export class TransactionsService {
         product.productId,
         purchase_id,
       );
+
+      if (Object.keys(funcResponse.features).length) {
+        const pnId = (
+          await this.transactionRepo.query(`
+            select
+              um.phone_number_id
+            from
+              user_master um
+            where
+              um.id = $1
+          `)
+        )[0];
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
+          `power_user_event_${purchase_id}_${Math.random()}`,
+          {
+            event_type: PowerUserEventTypes.product_purchased,
+            for_number_id: pnId.phone_number_id,
+            invited_number_id: null,
+          },
+          eventDataListenerNameEnum.power_user_event,
+        );
+      }
     } else {
       funcResponse.success = false;
       funcResponse.message = ERROR_MESSAGE.INTERNAL_SERVER_EXCEPTION;
@@ -1196,10 +1222,12 @@ export class TransactionsService {
           tp.transaction_expiry_type,
           tp.expiry_period_type,
           tt.user_id org_user_id,
-          curr_tt.transaction_status as curr_status
+          curr_tt.transaction_status as curr_status,
+          um.phone_number_id
         from
         transaction_plan tp
           left join transaction tt on tt.gateway_ref_id = $2
+          left join user_master um on um.id=tt.user_id
           left join transaction curr_tt on curr_tt.gateway_ref_id = $3 
         where
           tp.apple_product_id = $1
@@ -1284,6 +1312,35 @@ set
         ],
       )
     )[0];
+
+    if (currTransactionDetails.phone_number_id) {
+      if (transactionStatus == TransactionStatusEnum.APPROVED) {
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
+          `power_user_event_${currTransactionDetails.id}_${Math.random()}`,
+          {
+            event_type: PowerUserEventTypes.product_purchased,
+            for_number_id: currTransactionDetails.phone_number_id,
+            invited_number_id: null,
+          },
+          eventDataListenerNameEnum.power_user_event,
+        );
+      } else if (
+        [
+          TransactionStatusEnum.SUBSCRIPTION_PAYMENT_FAILED,
+          TransactionStatusEnum.EXPIRED,
+        ].includes(transactionStatus)
+      ) {
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
+          `power_user_event_${currTransactionDetails.id}_${Math.random()}`,
+          {
+            event_type: PowerUserEventTypes.product_expired,
+            for_number_id: currTransactionDetails.phone_number_id,
+            invited_number_id: null,
+          },
+          eventDataListenerNameEnum.power_user_event,
+        );
+      }
+    }
   }
 
   async appleWebhook(signedBody: any) {

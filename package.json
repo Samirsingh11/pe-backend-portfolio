@@ -24,7 +24,7 @@
   "dependencies": {
     "@apple/app-store-server-library": "^1.4.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.606.0",
-    "@elastic/elasticsearch": "^8.14.0",
+    "@elastic/elasticsearch": "^8.15.0",
     "@google-cloud/logging-winston": "^6.0.0",
     "@google-cloud/storage": "^7.12.0",
     "@liaoliaots/nestjs-redis": "^9.0.5",
@@ -36,6 +36,7 @@
     "@nestjs/passport": "^10.0.3",
     "@nestjs/platform-express": "^9.0.0",
     "@nestjs/typeorm": "^10.0.2",
+    "@redis/graph": "^1.1.1",
     "@types/passport-local": "^1.0.38",
     "@types/paypal-rest-sdk": "^1.7.9",
     "class-transformer": "^0.5.1",

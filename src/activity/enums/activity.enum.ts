@@ -4,6 +4,7 @@ export enum OptionTypeEnum {
   INSTITUTION = 'institution',
   INCONTACT = 'incontact',
   INFLUENCER = 'influencer',
+  YAP_RECCO = 'YAP_RECCO',
 }
 
 export enum ActivtiesActionTypeEnum {

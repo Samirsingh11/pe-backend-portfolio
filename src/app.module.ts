@@ -52,6 +52,11 @@ import { KeyVaultController } from './utils/key_vault/key_vault.controller';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
+console.log(
+  configService.getValue('REDIS_YAP_IND_1_MASTER_HOST'),
+  configService.getValue('REDIS_YAP_IND_1_AUTH_TOKEN'),
+);
+
 @Module({
   imports: [
     TypeOrmModule.forFeature([KeyVault]),

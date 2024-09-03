@@ -1,17 +1,148 @@
 import { InjectRedis } from '@liaoliaots/nestjs-redis';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  OnModuleInit,
+  Param,
+} from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib';
 import { ERROR_MESSAGE } from '../utils/error_message.util';
+import { RedisGraphNodes, RedisGraphRelations } from './enum/cache_helper.enum';
+import { createClient, Graph } from 'redis';
+import { RedisClientType } from '@redis/client';
+import { configService } from '../utils/config_service.util';
+import { RelationsStatusEnum } from '../relations/enums/relations.enum';
+import { CreateContactsInfoDto } from '../contact_book/dto/create-contact_book.dto';
+
+export enum eventDataListenerNameEnum {
+  new_user_event = 'new_user_event',
+  notification_event = 'notification_event',
+  options_picked_events = 'options_picked_events',
+  options_selected_events = 'options_selected_events',
+  power_user_event = 'power_user_event',
+  u2u_events = 'u2u_events',
+  contacts_save_event = 'contacts_save_event',
+  device_local_events = 'device_local_events',
+  new_yaps = 'new_yaps',
+}
+
+export interface NewUserEventData {
+  from_user_id: number;
+  from_pn_id: number;
+  from_grade: string;
+  from_gender: number;
+  institution_id: number;
+}
+
+export interface NotificationEventData {
+  user_id: number;
+  title: string;
+  body: string;
+  notification_data: string;
+  notification_type: string;
+  sendDuringGoldenTime: boolean;
+  bypass_last_notification_send_duration: boolean;
+  retries: number;
+}
+export interface OptionsPickedEventData {
+  number_id: string;
+  time: string;
+  first_distance_key: string;
+}
+
+export interface OptionsSelectedEventData {
+  activity_id: number;
+  self_user_id: number;
+  time: string;
+}
+
+export enum PowerUserEventTypes {
+  product_purchased,
+  product_expired,
+  invite_done,
+}
+
+export interface powerUsereventData {
+  for_number_id: number;
+  event_type: PowerUserEventTypes;
+  invited_number_id: number;
+}
+
+export enum U2uEventsTypes {
+  profile_seen = 'profile_seen',
+  share_profile = 'share_profile',
+  sentRequest = 'sentRequest',
+  approvedReq = 'approvedReq',
+}
+
+export interface u2uEventsData {
+  from_user_id: number;
+  to_user_id: number;
+  event_type: U2uEventsTypes;
+}
+
+interface deviceEventsInterface {
+  user_id?: number;
+  currentPage: string;
+  eventTIme: string;
+  isAppInForeground: boolean;
+  social_apps: string[];
+}
+
+interface pollsNew {
+  for_user_id: number;
+}
+interface CreateContactsInterface {
+  for_user_id: number;
+  contacts: CreateContactsInfoDto;
+}
+
+type EventDataMapping = {
+  [K in eventDataListenerNameEnum]: K extends eventDataListenerNameEnum.new_user_event
+    ? NewUserEventData
+    : K extends eventDataListenerNameEnum.notification_event
+    ? NotificationEventData
+    : K extends eventDataListenerNameEnum.options_picked_events
+    ? OptionsPickedEventData[]
+    : K extends eventDataListenerNameEnum.options_selected_events
+    ? OptionsSelectedEventData
+    : K extends eventDataListenerNameEnum.power_user_event
+    ? powerUsereventData
+    : K extends eventDataListenerNameEnum.u2u_events
+    ? u2uEventsData
+    : K extends eventDataListenerNameEnum.new_yaps
+    ? pollsNew
+    : K extends eventDataListenerNameEnum.device_local_events
+    ? deviceEventsInterface
+    : K extends eventDataListenerNameEnum.contacts_save_event
+    ? CreateContactsInterface
+    : never;
+};
 
 @Injectable()
-export class CacheHelperService {
+export class CacheHelperService implements OnModuleInit {
+  graph: Graph;
   constructor(
     @InjectRedis() private readonly cacheManager: Redis,
     @InjectRedis('replica') private readonly readCacheManager: Redis,
 
     @Inject(LoggerFactoryIoCAnchor) private loggerFactory: LoggerFactory,
   ) {}
+
+  async onModuleInit() {
+    // const redisGraphClient = createClient({
+    //   socket: {
+    //     host: configService.getValue('REDIS_GRAPH_IND_1_HOST'),
+    //     port: +configService.getValue('REDIS_GRAPH_INT_1_PORT'),
+    //   },
+    //   // password: '1234',
+    //   // username: 'username',
+    // });
+    // await redisGraphClient.connect();
+    // this.graph = new Graph(redisGraphClient, 'yapp');
+  }
 
   private logger = this.loggerFactory.generate({
     issuerFilename: __filename,
@@ -44,6 +175,8 @@ export class CacheHelperService {
   public credsQuad = 'creds_quad_';
   public credsQuadEnc = 'creds_quad_enc_';
   public credsQuadEncTime = 'creds_quad_enc_time_';
+  public numberIdToUserId = 'number_id_to_user_id_';
+  public userIdToNumberId = 'user_id_to_number_id_';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {
@@ -55,6 +188,10 @@ export class CacheHelperService {
 
   async getTtl(key: string) {
     return await this.cacheManager.ttl(key);
+  }
+
+  async zrange(key: string, start: number, end: number) {
+    return await this.cacheManager.zrange(key, start, end, 'BYSCORE');
   }
 
   async zaddMainRedis(
@@ -219,7 +356,139 @@ export class CacheHelperService {
     }
   }
 
-  async incrBy(key: string, incr_by = 1) {
-    return await this.cacheManager.incrby(key, incr_by);
+  async incrBy(key: string, incr_by = 1, expiry_seconds?: number) {
+    return await this.cacheManager.incrby(key, incr_by, async () => {
+      if (expiry_seconds) {
+        await this.cacheManager.expire(key, expiry_seconds);
+      }
+    });
+  }
+
+  async zcard(key: string) {
+    return await this.cacheManager.zcard(key);
+  }
+
+  // graph services
+  async graphUpsertNode(
+    data: { id?: any; nId?: any },
+    NodeType = RedisGraphNodes.Person,
+  ) {
+    const matchClause = Object.keys(data)
+      .map((key) => `a.${key} = $${key}`)
+      .join(' OR ');
+
+    const query = `
+      OPTIONAL MATCH (a:${NodeType})
+      WHERE ${matchClause}
+      WITH a, $data AS data
+      MERGE (b:${NodeType} {id: COALESCE(a.id, $id), nId: COALESCE(a.nId, $nId)})
+      ON CREATE SET b += data, b.creation_datetime = timestamp()
+      ON MATCH SET b += data
+      RETURN b
+    `;
+
+    const resp = await this.graph.query(query, { params: { ...data, data } });
+  }
+
+  async graphUpdateNote(
+    where_clause: { id?: any; nId?: any },
+    data: { id: any; nId: any },
+    NodeType = RedisGraphNodes.Person,
+  ) {
+    const matchClause = Object.keys(where_clause)
+      .map((key) => `${key}: $${key}`)
+      .join(', ');
+
+    const query = `
+      MERGE (a:${NodeType} {${matchClause}})
+      ON CREATE set e += $data
+      ON MATCH SET e += $data
+    `;
+
+    await this.graph.query(query, { params: { data, ...where_clause } });
+  }
+
+  async graphDeleteNode(
+    where_clause: { id?: any; nId?: any },
+    delete_with_relations = false,
+    NodeType: RedisGraphNodes.Person,
+  ) {
+    const matchClause = Object.keys(where_clause)
+      .map((key) => `${key}: $${key}`)
+      .join(', ');
+
+    let query = `
+      MATCH (a:${NodeType} {${matchClause}})
+    `;
+
+    if (delete_with_relations) {
+      query += `
+        OPTIONAL MATCH (a)-[r:${RedisGraphRelations.relation}]-()
+        DELETE r, a
+      `;
+    } else {
+      query += `DETACH DELETE a`;
+    }
+
+    await this.graph.query(query, {
+      params: where_clause,
+    });
+  }
+
+  async graphCreateOrUpdateRelations(
+    where_clause_one: { nId?: any; id?: any; NodeType?: RedisGraphNodes }[],
+    relationType: RedisGraphRelations,
+    relations?: RelationsStatusEnum[],
+  ) {
+    let query = ``;
+    const objParams: { [key: string]: any } = {};
+
+    where_clause_one.forEach((r, idx) => {
+      const nodeType = r.NodeType || RedisGraphNodes.Person;
+      delete r.NodeType;
+      const matchClause = Object.keys(r)
+        .map((key) => {
+          objParams[`${key}${idx}`] = r[key];
+          return `${key}: $${key}${idx}`;
+        })
+        .join(', ');
+
+      query += `MERGE (a${idx}:${nodeType} {${matchClause}}) `;
+    });
+
+    where_clause_one.forEach((r, idx) => {
+      let relationsMatchStr = ``;
+      if (relations[idx]) {
+        relationsMatchStr += `type: $type${idx}`;
+        objParams[`type${idx}`] = relations[idx];
+      }
+      query += `MERGE (a${idx})-[r${idx}:${relationType} ${
+        relationsMatchStr ? `{${relationsMatchStr}}` : ''
+      }]->(a${idx === 0 ? idx + 1 : idx - 1}) `;
+    });
+
+    where_clause_one.forEach((_, idx) => {
+      query += `ON CREATE SET r${idx}.creation_datetime = timestamp() `;
+    });
+
+    const result = await this.graph.query(query, {
+      params: { ...objParams },
+    });
+  }
+
+  async pushEvent<K extends eventDataListenerNameEnum>(
+    event_key: string,
+    event_data_obj: EventDataMapping[K],
+    event_name: K,
+    score = new Date().getTime(),
+  ) {
+    const singleDataKey = event_name + event_key + 'data';
+
+    const members = [
+      !Number.isNaN(score) ? new Date().getTime() : score,
+      event_key,
+    ];
+    await this.cacheManager.zadd(event_name, ...members);
+    await this.cacheManager.set(singleDataKey, JSON.stringify(event_data_obj));
   }
 }

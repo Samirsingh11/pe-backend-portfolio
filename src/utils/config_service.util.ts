@@ -5,9 +5,11 @@ import {
 } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { join } from 'path';
-require('dotenv').config();
+import * as dotenv from 'dotenv';
+import * as fs from 'fs';
 
 class ConfigServiceMaintain {
+  isInitialized = false;
   // TODO: dynamic configs
   public static configServiceMaintain: ConfigServiceMaintain;
   private constructor(private env: { [k: string]: string | undefined }) {}
@@ -25,13 +27,32 @@ class ConfigServiceMaintain {
     return ConfigServiceMaintain.configServiceMaintain;
   }
 
+  private envCache: NodeJS.ProcessEnv = {};
+
   public getValue(key: string, throwOnMissing = true) {
+    if (!this.isInitialized) {
+      this.initializeConfig();
+    }
+
     const value = process.env[key];
     if (value == undefined && throwOnMissing) {
-      throw new NotFoundException(`Config error - not found env.${key}`);
+      throw new Error(`Config error - not found env.${key}`);
     }
 
     return value;
+  }
+
+  private initializeConfig() {
+    this.isInitialized = true;
+    const envConfig = dotenv.parse(fs.readFileSync('.env'));
+    for (const key in envConfig) {
+      process.env[key] = envConfig[key];
+    }
+  }
+
+  public refreshConfig() {
+    this.isInitialized = false;
+    this.initializeConfig();
   }
 
   public ensureValues(keys: string[]) {

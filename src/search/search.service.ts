@@ -37,6 +37,194 @@ import {
   totalInstiLength,
   profileSuggestionTotalLen,
 } from '../app.constants';
+import { measure } from '../questions/questions.service';
+import { shuffle } from '../utils/shuffle_arr.util';
+
+const productData = {
+  premium: {
+    endBoostAfter: 0.71,
+    normal: {
+      type: 1,
+      chances: 7,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    endBoost: {
+      type: 2,
+      chances: 15,
+      interval: 20 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    expired: {
+      type: 3,
+      chances: 25,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: 2 * 24 * 60 * 60 * 1000,
+    },
+  },
+  reveal: {
+    endBoostAfter: 0.31,
+    normal: {
+      type: 1,
+      chances: 2,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    endBoost: {
+      type: 2,
+      chances: 5,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    expired: {
+      type: 3,
+      chances: 7,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: 24 * 60 * 60 * 1000,
+    },
+  },
+  hint: {
+    endBoostAfter: 0.71,
+    normal: {
+      type: 1,
+      chances: 2,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    endBoost: {
+      type: 2,
+      chances: 3,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: null,
+    },
+    expired: {
+      type: 3,
+      chances: 3,
+      interval: 60 * 60 * 1000,
+      interval_reactivation_percentage_start: 90,
+      untill: 2 * 60 * 60 * 1000,
+    },
+  },
+};
+
+const userBoostSettings = {
+  productExpired: {
+    type: 1,
+    chances: 96,
+    interval: 45 * 60 * 1000,
+    interval_reactivation_percentage_start: 80,
+    untill: 2 * 60 * 60 * 1000,
+  },
+  productWeekendUser: {
+    type: 1,
+    chances: 10,
+    interval: 15 * 60 * 1000,
+    interval_reactivation_percentage_start: 80,
+    untill: null,
+  },
+  productUser: {
+    type: 3,
+    chances: 7,
+    interval: 60 * 60 * 1000,
+    interval_reactivation_percentage_start: 90,
+    untill: null,
+  },
+  JustTurnedOff: {
+    type: 4,
+    chances: 5,
+    interval: 10 * 60 * 1000,
+    interval_reactivation_percentage_start: 70,
+    untill: 15 * 60 * 1000,
+  },
+  GoldenTimeReactivation: {
+    type: 5,
+    chances: 12,
+    interval: 5 * 60 * 1000,
+    interval_reactivation_percentage_start: 60,
+    untill: null,
+  },
+  HasBeenInvited: {
+    type: 6,
+    chances: 2,
+    interval: 10 * 60 * 1000 + 10,
+    interval_reactivation_percentage_start: 70,
+    untill: null,
+  },
+  HasInvited: {
+    type: 7,
+    chances: 1,
+    interval: 3 * 60 * 60 * 1000 + 20,
+    interval_reactivation_percentage_start: 90,
+    untill: null,
+  },
+  NewUser: {
+    type: 8,
+    chances: 10,
+    interval: 3 * 60 * 60 * 1000,
+    interval_reactivation_percentage_start: 90,
+    untill: 24 * 60 * 60 * 1000,
+  },
+};
+
+const userBoostSettingsTypeMap = {
+  '1': {
+    type: 1,
+    chances: 10,
+    interval: 900000,
+    interval_reactivation_percentage_start: 80,
+    untill: null,
+  },
+  '3': {
+    type: 3,
+    chances: 7,
+    interval: 3600000,
+    interval_reactivation_percentage_start: 90,
+    untill: null,
+  },
+  '4': {
+    type: 4,
+    chances: 5,
+    interval: 600000,
+    interval_reactivation_percentage_start: 70,
+    untill: 900000,
+  },
+  '5': {
+    type: 5,
+    chances: 12,
+    interval: 300000,
+    interval_reactivation_percentage_start: 60,
+    untill: null,
+  },
+  '6': {
+    type: 6,
+    chances: 2,
+    interval: 600010,
+    interval_reactivation_percentage_start: 70,
+    untill: null,
+  },
+  '7': {
+    type: 7,
+    chances: 1,
+    interval: 10800020,
+    interval_reactivation_percentage_start: 90,
+    untill: null,
+  },
+  '8': {
+    type: 8,
+    chances: 10,
+    interval: 10800000,
+    interval_reactivation_percentage_start: 90,
+    untill: 86400000,
+  },
+};
 
 @Injectable()
 export class SearchService {
@@ -309,14 +497,6 @@ VALUES
     return body;
   }
 
-  async removeDocumentFromIndex(id: string, index: ElasticSearchEnumValues) {
-    let body = await this.elasticsearchService.delete({
-      index: index,
-      id: id,
-    });
-    return body;
-  }
-
   async questionOptions(
     user_id: number,
     number_id: number,
@@ -538,12 +718,42 @@ VALUES
 
     if (Object.keys(query).length) {
       const fs = require('fs');
-      fs.writeFileSync('abccc', JSON.stringify(query));
+      fs.writeFileSync(
+        'abccc',
+        JSON.stringify({
+          index: ElasticSearchEnumValues.ci_idx,
+          _source: ['number', 'on_app_id'],
+          size: limit,
+          body: query,
+          sort: [
+            {
+              _script: {
+                type: 'number',
+                script: {
+                  source: 'Math.random()',
+                },
+                order: 'asc',
+              },
+            },
+          ],
+        }),
+      );
       const result = await this.elasticsearchService.search({
         index: ElasticSearchEnumValues.ci_idx,
         _source: ['number', 'on_app_id'],
         size: limit,
         body: query,
+        sort: [
+          {
+            _script: {
+              type: 'number',
+              script: {
+                source: 'Math.random()',
+              },
+              order: 'asc',
+            },
+          },
+        ],
       });
 
       return result.hits.hits.map(
@@ -587,7 +797,7 @@ VALUES
   ) {
     const friend_ids = await this.getDirectRelations(
       user_id,
-      RelationsStatusEnum.pending,
+      [RelationsStatusEnum.pending],
       exclude_list,
       'desc',
       total_len,
@@ -613,9 +823,9 @@ VALUES
 
   async getDirectRelations(
     user_id: number,
-    status: RelationsStatusEnum,
+    status: RelationsStatusEnum[],
     exclude_list = [] as number[],
-    last_updt_time_order?: 'asc' | 'desc',
+    last_updt_time_order?: 'asc' | 'desc' | 'random',
     size = 15,
   ): Promise<number[]> {
     let mustNot = {};
@@ -632,7 +842,20 @@ VALUES
 
     const sort = {};
 
-    if (last_updt_time_order != null) {
+    if (last_updt_time_order === 'random') {
+      sort['sort'] = [
+        {
+          _script: {
+            type: 'number',
+            script: {
+              lang: 'painless',
+              source: 'Math.random()',
+            },
+            order: 'asc',
+          },
+        },
+      ];
+    } else if (last_updt_time_order != null) {
       sort['sort'] = [
         {
           'friends.last_updt_time': {
@@ -641,39 +864,6 @@ VALUES
         },
       ];
     }
-
-    const fs = require('fs');
-    fs.writeFileSync(
-      'abc',
-      JSON.stringify({
-        index: ElasticSearchEnumValues.relations_idx,
-        size: size,
-        body: {
-          query: {
-            bool: {
-              must: [
-                { term: { id: user_id } },
-                {
-                  nested: {
-                    path: 'friends',
-                    query: {
-                      bool: {
-                        must: [{ term: { 'friends.status': status } }],
-                      },
-                    },
-                    inner_hits: {
-                      _source: ['friends.friend_id'],
-                    },
-                  },
-                },
-              ],
-              ...mustNot,
-            },
-          },
-        },
-        ...sort,
-      }),
-    );
 
     const body = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.relations_idx,
@@ -688,7 +878,7 @@ VALUES
                   path: 'friends',
                   query: {
                     bool: {
-                      must: [{ term: { 'friends.status': status } }],
+                      must: [{ terms: { 'friends.status': status } }],
                     },
                   },
                   inner_hits: {
@@ -717,10 +907,9 @@ VALUES
     exclude_list = [],
     pagination_result = friendsOfFriendsLength,
   ): Promise<{ user_id: number; mutuals: number }[]> {
-    let direct_friends = await this.getDirectRelations(
-      user_id,
+    let direct_friends = await this.getDirectRelations(user_id, [
       RelationsStatusEnum.pending,
-    );
+    ]);
     const body = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.relations_idx,
       _source: ['id'],
@@ -1919,10 +2108,9 @@ VALUES
     pagination_key: number,
     max_items: number,
   ) {
-    const friends = await this.getDirectRelations(
-      user_id,
+    const friends = await this.getDirectRelations(user_id, [
       RelationsStatusEnum.approved,
-    );
+    ]);
 
     const must = [];
     const mustNotif = [];
@@ -2220,5 +2408,365 @@ VALUES
     });
 
     return response;
+  }
+
+  async questionOptionsAdvance(
+    keys: string[],
+    contact_ids: number[],
+    total_items = 4,
+    exclude_list = [],
+    lowPotentialUsers = [],
+  ): Promise<number[]> {
+    const result = [];
+    for (let i = 0; i < keys.length; i++) {
+      const esResult = await this.elasticsearchService.search({
+        size: total_items,
+        min_score: 0.15,
+        index: ElasticSearchEnumValues.global_scores_idx,
+        _source: ['number_id'],
+        query: {
+          bool: {
+            must: [
+              {
+                term: {
+                  category: keys[i],
+                },
+              },
+            ],
+            must_not: [
+              {
+                terms: {
+                  number_id: exclude_list,
+                },
+              },
+            ],
+          },
+        },
+        sort: [
+          {
+            _script: {
+              type: 'number',
+              script: {
+                lang: 'painless',
+                source: `
+                  Map lowProbabilityMap = params.lowProbabilityMap;
+      
+                  boolean isLowProbability = lowProbabilityMap.containsKey(doc['number_id'].value);
+      
+                  if (isLowProbability) {
+                    return Math.random() * 0.2;
+                  } else {
+                    return Math.random() + 0.2;
+                  }
+                `,
+                params: {
+                  lowProbabilityMap: (() => {
+                    const dict = {};
+                    lowPotentialUsers.forEach((item) => (dict[item] = 1));
+                    return dict;
+                  })(),
+                },
+              },
+              order: 'desc',
+            },
+          },
+        ],
+      });
+
+      esResult.hits.hits.map((r) => {
+        if (r?._source['number_id'] != null) {
+          result.push(r?._source['number_id']);
+          total_items -= 1;
+        }
+      });
+      if (total_items == 0) {
+        break;
+      }
+    }
+
+    return result;
+  }
+
+  async getSpecialUsers(
+    keys: string[],
+    contact_ids: number[],
+    total_items = 4,
+    is_new = false,
+    excludeList = [],
+    lowPotentialUsers = [],
+  ): Promise<
+    {
+      number_id: number;
+      categoryKey: string;
+    }[]
+  > {
+    const result: {
+      number_id: number;
+      categoryKey: string;
+    }[] = [];
+
+    let sortedIntervalBasedTypes = [];
+    Object.keys(userBoostSettings).map((r) => {
+      if (!r.includes('product')) {
+        sortedIntervalBasedTypes.push(userBoostSettings[r]);
+      }
+    });
+
+    sortedIntervalBasedTypes = sortedIntervalBasedTypes.sort(
+      (a, b) => a.interval - b.interval,
+    );
+
+    let recurringData = {};
+
+    let total_chances = 0;
+    let n = 0;
+    sortedIntervalBasedTypes.map((r) => {
+      // recurringData[]
+      for (let jj = n; jj < r.chances; jj++) {
+        recurringData[jj] = r;
+        total_chances = jj;
+      }
+    });
+
+    for (let i = 0; i < keys.length; i++) {
+      const must = [];
+      if (is_new) {
+        must.push({
+          term: {
+            user_types: userBoostSettings.NewUser.type,
+          },
+        });
+      }
+
+      const must_not = [];
+      if (excludeList.length) {
+        must_not.push({
+          terms: {
+            number_id: excludeList,
+          },
+        });
+      }
+      const esResult = await this.elasticsearchService.search({
+        size: total_items,
+        index: ElasticSearchEnumValues.special_user_scores_idx,
+        _source: ['number_id', 'category'],
+        query: {
+          function_score: {
+            query: {
+              bool: {
+                must: [
+                  {
+                    term: {
+                      category: keys[i],
+                    },
+                  },
+                  {
+                    bool: {
+                      should: [
+                        {
+                          exists: {
+                            field: 'on_app_id',
+                          },
+                        },
+                        {
+                          terms: {
+                            number_id: contact_ids,
+                          },
+                        },
+                      ],
+                      minimum_should_match: 1,
+                    },
+                  },
+                  ...must,
+                ],
+                must_not: must_not,
+              },
+            },
+            functions: [
+              {
+                script_score: {
+                  script: {
+                    lang: 'painless',
+                    source: `
+                      Map recurringData = params.recurringData;
+                      Map lowPotentialUsersMap = params.lowPotentialUsersMap;
+                      long total_score = params.total_score;
+                      long leastTime = Long.MAX_VALUE;
+                      double reactivatePercentage = 0;
+      
+                      long difference = doc['total_chances_limit'].value - doc['total_picked'].value;
+      
+                      if (difference > total_score) {
+                          leastTime = doc['product_chance_interval'].value;
+                          reactivatePercentage = 0.9;
+                      } else {
+                          leastTime = recurringData[doc['total_picked'].value].interval;
+                          reactivatePercentage = recurringData[doc['total_picked'].value].interval_reactivation_percentage_start;
+                      }
+      
+                      long distance = new Date().getTime() - doc['last_picked_time'].value;
+                      double numeratorExponent = -((Math.log(6.813) / (reactivatePercentage * leastTime)) * distance);
+                      double denominatorExponent = -(Math.log(100) / 2.4);
+      
+                      double numerator = 1 - Math.exp(numeratorExponent);
+                      double denominator = 1 - Math.exp(denominatorExponent);
+      
+                      double power = 1 - (numerator / denominator);
+      
+                      if (power > 1) power = 1;
+                      if (power <= 0) power = 0.1;
+      
+                      boolean isLowPotentialUser = lowPotentialUsersMap.containsKey(doc['number_id'].value);
+      
+                      double customScore = doc['score'].value * Math.pow(10, power) * (isLowPotentialUser ? 0.01 : 1);
+      
+                      return customScore;
+                    `,
+                    params: {
+                      recurringData: recurringData,
+                      total_score: total_chances,
+                      lowPotentialUsersMap: lowPotentialUsers.reduce(
+                        (acc, r) => {
+                          acc[r] = 1;
+                          return acc;
+                        },
+                        {},
+                      ),
+                    },
+                  },
+                },
+              },
+            ],
+            score_mode: 'multiply',
+            boost_mode: 'multiply',
+          },
+        },
+        sort: [
+          {
+            _score: {
+              order: 'desc',
+            },
+          },
+        ],
+      });
+      esResult.hits.hits.map((r) => {
+        if (r?._source['number_id'] != null) {
+          result.push({
+            number_id: r?._source['number_id'],
+            categoryKey: r?._source['category'],
+          });
+          total_items -= 1;
+        }
+      });
+      if (total_items == 0) {
+        break;
+      }
+    }
+
+    return result;
+  }
+
+  async getSchoolUsersWithNearestNeighbours(
+    insti_id: number,
+    curr_grade: string,
+    inti_type: string,
+    size = 4,
+    exclude_list = [],
+  ): Promise<number[]> {
+    let keys = [curr_grade];
+    keys = [...keys, ...shuffle(measure[inti_type][curr_grade] || [])];
+
+    const must_not = [];
+
+    if (exclude_list.length) {
+      must_not.push({
+        terms: {
+          id: exclude_list,
+        },
+      });
+    }
+
+    const esResult = await this.elasticsearchService.search({
+      size: size,
+      _source: ['id'],
+      index: ElasticSearchEnumValues.user_idx,
+      query: {
+        bool: {
+          must: [
+            {
+              terms: {
+                grade: keys,
+              },
+            },
+            {
+              term: {
+                insti_id: insti_id,
+              },
+            },
+          ],
+          must_not: must_not,
+        },
+      },
+      sort: [
+        {
+          _script: {
+            type: 'number',
+            script: {
+              lang: 'painless',
+              source: `
+              int gradeValue = params.grade_map.get(doc['grade'].value);
+              return gradeValue * Math.random() + gradeValue;
+            `,
+              params: {
+                grade_map: (() => {
+                  const dict = {};
+                  keys.forEach((r, idx) => {
+                    dict[r] = keys.length - idx;
+                  });
+                  return dict;
+                })(),
+              },
+            },
+            order: 'desc',
+          },
+        },
+      ],
+    });
+
+    return esResult.hits.hits.map((r) => r._source['id'] as number);
+  }
+
+  async getNumberIdsBasedOnUserIds(user_ids = []) {
+    if (!user_ids.length) {
+      return {};
+    }
+    const esResult = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      _source: ['number', 'on_app_id'],
+      query: {
+        terms: {
+          on_app_id: user_ids,
+        },
+      },
+    });
+
+    const data = {};
+
+    esResult.hits.hits.map((r) => {
+      data[r._source['on_app_id']] = r._source['number'];
+    });
+
+    return data;
+  }
+
+  async removeDocumentFromIndex(
+    id: string,
+    index: ElasticSearchEnumValues,
+  ): Promise<any> {
+    let body = await this.elasticsearchService.delete({
+      index: index,
+      id: id,
+    });
+    return body;
   }
 }

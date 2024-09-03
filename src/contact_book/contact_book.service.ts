@@ -14,7 +14,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ContactBook } from './entities/contact_book.entity';
 import { In, Repository } from 'typeorm';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
-import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+  PowerUserEventTypes,
+} from '../cache_helper/cache_helper.service';
 import { getUniqueKeyForNMiliseconds } from '../utils/unique_key_for_n_seconds.util';
 import { ContactBookDataType } from './enums/contact_book.enum';
 import { SearchModule } from '../search/search.module';
@@ -38,7 +42,7 @@ import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { userTile } from '../user/interfaces/user.interface';
-import { isEmail } from 'class-validator';
+import { IsEmail, isEmail } from 'class-validator';
 import { randomRangeSleep } from '../utils/sleep.util';
 
 export const inAppSuggestionsTitle = {
@@ -76,28 +80,39 @@ export class ContactBookService {
     jwtDecoded: jwtResponseInterface,
     createContactsInfoDto: CreateContactsInfoDto,
   ) {
-    // this func will be ran using worker
-    await this.uploadContactHandler({
-      user_id: jwtDecoded.user_id,
-      contact: JSON.stringify(createContactsInfoDto),
-    });
-    let key =
-      this.cacheHelperService.contacts_data_u +
-      jwtDecoded.user_id +
-      getUniqueKeyForNMiliseconds(2 * 60 * 1000);
+    // TODO: connect the event processor
 
-    await this.cacheHelperService.zaddMainRedis(
-      this.cacheHelperService.contacts_worker_ss,
-      [new Date().getTime() / 1000],
-      [key],
+    // await this.uploadContactHandler({
+    //   user_id: jwtDecoded.user_id,
+    //   contact: JSON.stringify(createContactsInfoDto),
+    // });
+
+    console.log({ createContactsInfoDto });
+    await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.contacts_save_event>(
+      `${Math.random()}_${jwtDecoded.user_id}`,
+      { contacts: createContactsInfoDto, for_user_id: jwtDecoded.user_id },
+      eventDataListenerNameEnum.contacts_save_event,
+      jwtDecoded.user.onboarding
+        ? new Date().getTime() + 60 * 1000
+        : new Date().getTime(),
     );
-    await this.cacheHelperService.redisAdd(
-      key,
-      JSON.stringify({
-        user_id: jwtDecoded.user_id,
-        contacts: createContactsInfoDto,
-      }),
-    );
+    // let key =
+    //   this.cacheHelperService.contacts_data_u +
+    //   jwtDecoded.user_id +
+    //   getUniqueKeyForNMiliseconds(2 * 60 * 1000);
+
+    // await this.cacheHelperService.zaddMainRedis(
+    //   this.cacheHelperService.contacts_worker_ss,
+    //   [new Date().getTime() / 1000],
+    //   [key],
+    // );
+    // await this.cacheHelperService.redisAdd(
+    //   key,
+    //   JSON.stringify({
+    //     user_id: jwtDecoded.user_id,
+    //     contacts: createContactsInfoDto,
+    //   }),
+    // );
 
     if (jwtDecoded.user.onboarding) {
       // return null;
@@ -148,8 +163,6 @@ export class ContactBookService {
     let contacts_data: CreateContactsInfoDto = JSON.parse(data.contact);
     contacts_data.contacts = contacts_data.contacts;
 
-    let contacts_name_word_tokenized = {};
-
     const phoneToContactData: { [key: number]: IndividualContactDto } = {};
     contacts_data.contacts.map((r) => {
       r.phone = r.phone.replace(/\D/g, '');
@@ -165,15 +178,26 @@ export class ContactBookService {
       r.names = r.names.map((r) => r.toLowerCase());
       r.emails = r.emails.map((r) => r.toLowerCase());
 
+      // removing redundant info
       r.names.map(
         (name) =>
           name
             .toLowerCase()
             .split(' ')
-            .map((nm_sp) => all_list.push(nm_sp.trim().split(/\s/).join(' '))),
+            .map((nm_sp) =>
+              all_list.push(
+                nm_sp
+                  .trim()
+                  .split(/\s/)
+                  .filter((r) => r)
+                  .join(' '),
+              ),
+            ),
 
         r.emails.map((email) => {
-          all_list.push(...email.trim().split('@'));
+          if (isEmail(email)) {
+            all_list.push(...email.trim().split('@'));
+          }
         }),
       );
     });
@@ -231,7 +255,8 @@ FROM
       contact.names.map((name) => {
         let compressed_name = '';
         name.split(' ').map((nm_sp, idx) => {
-          compressed_name += nm_sp != '' ? tokens_dict[nm_sp] : '0';
+          compressed_name +=
+            nm_sp != '' && tokens_dict[nm_sp] ? tokens_dict[nm_sp] : '0';
           if (idx != name.split(' ').length - 1) {
             compressed_name += '0';
           }
@@ -240,14 +265,18 @@ FROM
       });
 
       contact.emails.map((email) => {
-        if (isEmail(email)) {
+        if (
+          isEmail(email) &&
+          tokens_dict[email.split('@')[0]] &&
+          tokens_dict[email.split('@')[1]]
+        ) {
           contacts_data.contacts[idx]['emails_compressed'].push(
             `${tokens_dict[email.split('@')[0]]}10${
               tokens_dict[email.split('@')[1]]
             }`,
           );
         } else {
-          // console.log('dd');
+          //! not correct format data
         }
       });
     });
@@ -259,23 +288,24 @@ FROM
 
     contacts_data.contacts.map((contact) => {
       contact.phone = contact.phone.replace(/\D/g, '');
-      order_dict[contact.phone] = {};
+      const dictKey = `${contact.country_code}_${contact.phone}`;
+      order_dict[dictKey] = {};
       // @ts-ignore
       contact.names_compressed.map((name, idx) => {
-        order_dict[contact.phone][name] = idx;
+        order_dict[dictKey][name] = idx;
         if (final_data_name[name]) {
-          final_data_name[name].push(contact.phone);
+          final_data_name[name].push(dictKey);
         } else {
-          final_data_name[name] = [contact.phone];
+          final_data_name[name] = [dictKey];
         }
       });
       // @ts-ignore
       contact.emails_compressed.map((email, idx) => {
-        order_dict[contact.phone][email] = idx;
+        order_dict[dictKey][email] = idx;
         if (final_data_email[email]) {
-          final_data_email[email].push(contact.phone);
+          final_data_email[email].push(dictKey);
         } else {
-          final_data_email[email] = [contact.phone];
+          final_data_email[email] = [dictKey];
         }
       });
     });
@@ -286,15 +316,18 @@ FROM
     let n = 1;
     // for too large make seperate column with varchar and put into that
     Object.keys(final_data_name).map((r) => {
-      final_data_name[r].map((number) => {
+      final_data_name[r].map((codeWithNumber) => {
+        const code = codeWithNumber.split('_')[0];
+        const number = codeWithNumber.split('_')[1];
         insert_arr.push(
-          `($${++n}::bigint,$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
+          `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
         );
         const smallData = +r >= 9223372036854775800 ? null : +r;
         const bigData = +r < 9223372036854775800 ? null : +r;
         params.push(
           ...[
             number ?? 1,
+            code,
             smallData,
             bigData,
             ContactBookDataType.name,
@@ -306,15 +339,18 @@ FROM
     });
 
     Object.keys(final_data_email).map((r) => {
-      final_data_email[r].map((number) => {
+      final_data_email[r].map((codeWithNumber) => {
+        const code = codeWithNumber.split('_')[0];
+        const number = codeWithNumber.split('_')[1];
         insert_arr.push(
-          `($${++n}::bigint,$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
+          `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
         );
         const smallData = +r >= 9223372036854775800 ? null : +r;
         const bigData = +r < 9223372036854775800 ? null : +r;
         params.push(
           ...[
             number,
+            code,
             smallData,
             bigData,
             ContactBookDataType.email,
@@ -334,6 +370,7 @@ with
     select
       pnr.id,
       dd.number,
+      dd.country_code,
       dd.name,
       dd.big_data,
       dd.type,
@@ -343,8 +380,8 @@ with
       (
         values
           ${insert_arr.join(',')}
-      ) as dd(number, name,big_data,type,"order",is_active)
-      left join phone_number pnr on pnr.number = dd.number
+      ) as dd(number, country_code,name,big_data,type,"order",is_active)
+      left join phone_number pnr on pnr.number = dd.number and pnr.country_code = dd.country_code
   ),
       ${
         contacts_data.force
@@ -369,16 +406,16 @@ with
       }
   insert_phone_number as (
     INSERT INTO
-      phone_number(number)
+      phone_number(number,country_code)
     select
-      DISTINCT number
+      DISTINCT number,country_code
     from
       format_data
     where
-      id is null on conflict(number)
+      id is null on conflict(number,country_code) where (country_code is not null OR country_code is null) THEN
     do
     update set
-      not_valid = null RETURNING number,
+      not_valid = null RETURNING number,country_code
       id
   ),
   user_data as (
@@ -389,7 +426,7 @@ with
       um.id as um_id
     from
       format_data
-      left join insert_phone_number on insert_phone_number.number = format_data.number 
+      left join insert_phone_number on insert_phone_number.number = format_data.number and insert_phone_number.country_code=format_data.country_code
       left join user_master um on um.phone_number_id=COALESCE(format_data.id,insert_phone_number.id)
   ),
   insert_ci as (
@@ -875,7 +912,7 @@ with
         );
         data = await this.searchService.getDirectRelations(
           jwtDecoded.user_id,
-          RelationsStatusEnum.pending,
+          [RelationsStatusEnum.pending],
           pagination_data.prev_ids,
         );
         result = await this.inAppSuggestionsUserObjHandler(
@@ -1150,6 +1187,7 @@ with
 
   async invite(user_id: number, num_id: number) {
     await this.contactBookRepo.manager.transaction(async (qq) => {
+      let responseData;
       const result = await qq.query(
         `
       UPDATE
@@ -1164,17 +1202,134 @@ with
         [user_id, num_id],
       );
       if (result[0][0]?.phone_number_id) {
-        await qq.query(
-          `
-        UPDATE
-          user_master
-        set
-          invite_count = coalesce(invite_count, 0) + 1
-        where
-          id = $1
+        responseData = (
+          await qq.query(
+            `
+        WITH
+        updt AS (
+          UPDATE
+            user_master
+          SET
+            invite_count = COALESCE(invite_count, 0) + 1
+          WHERE
+            id = $1 RETURNING invite_count,
+            gender,
+            (
+              SELECT
+                pol.grade_status
+              FROM
+                phase_of_life pol
+              WHERE
+                pol.id = user_master.curr_pol_id
+            ) AS grade,
+             user_master.phone_number_id
+        ),
+        updt_pn AS (
+          UPDATE
+            phone_number
+          SET
+            invite_count = COALESCE(invite_count, 0) + 1
+          WHERE
+            id = $2 RETURNING id
+        ),
+        updt_pn_invite_data AS (
+          INSERT INTO
+            phone_invite_data (invite_from_data, institution_id, phone_number_id)
+          VALUES
+            (
+              jsonb_build_object(
+                (
+                  SELECT
+                    'grade' || grade
+                  FROM
+                    updt
+                ),
+                jsonb_build_object(
+                  (
+                    SELECT
+                      gender
+                    FROM
+                      updt
+                  ),
+                  COALESCE(
+                    (
+                      SELECT
+                        (
+                          phone_invite_data.invite_from_data -> (
+                            SELECT
+                              'grade' || grade
+                            FROM
+                              updt
+                          ) ->> (
+                            SELECT
+                              gender
+                            FROM
+                              updt
+                          )
+                        ) ::int
+                      FROM
+                        phone_invite_data
+                      WHERE
+                        institution_id = 1001
+                        AND phone_number_id = 2002
+                    ),
+                    0
+                  ) + 1
+                )
+              ),
+              1001,
+              2002
+            ) ON CONFLICT (institution_id, phone_number_id)
+          DO
+          UPDATE
+          SET
+            invite_from_data = jsonb_set(
+              jsonb_set(
+                phone_invite_data.invite_from_data,
+                '{' || (
+                  SELECT
+                    'grade' || grade
+                  FROM
+                    updt
+                ) || ',' || (
+                  SELECT
+                    gender
+                  FROM
+                    updt
+                ) || '}',
+                (
+                  (
+                    COALESCE(
+                      (
+                        phone_invite_data.invite_from_data -> (
+                          SELECT
+                            'grade' || grade
+                          FROM
+                            updt
+                        ) ->> (
+                          SELECT
+                            gender
+                          FROM
+                            updt
+                        )
+                      ) ::int,
+                      0
+                    ) + 1
+                  ) ::text ::jsonb
+                ),
+                true
+              )
+            )
+        )
+      SELECT
+        *
+      FROM
+        updt;
+
           `,
-          [user_id],
-        );
+            [user_id],
+          )
+        )[0];
         await this.searchService.updateArray(
           num_id,
           [user_id],
@@ -1183,6 +1338,17 @@ with
           10,
           true,
         );
+        if (responseData) {
+          await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
+            `u2u_event_${Math.random()}_${user_id}${num_id}`,
+            {
+              event_type: PowerUserEventTypes.invite_done,
+              for_number_id: responseData.phone_number_id,
+              invited_number_id: num_id,
+            },
+            eventDataListenerNameEnum.power_user_event,
+          );
+        }
       }
     });
   }

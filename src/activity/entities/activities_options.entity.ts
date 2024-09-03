@@ -10,6 +10,7 @@ import { Activity } from './activity.entity';
 import { User } from '../../user/entities/user.entity';
 import { ContactBook } from '../../contact_book/entities/contact_book.entity';
 import { OptionTypeEnum } from '../enums/activity.enum';
+import { selectedFromCategoryEnum } from '../../questions/questions.service';
 
 @Entity()
 @Index('activity_id_order', ['activity_id', 'order'], { unique: true })
@@ -53,6 +54,22 @@ export class ActivitiesOptions {
 
   @Column({ type: 'bool', nullable: true, default: null })
   selected: boolean;
+
+  // 1 - global
+  // 2 -> special
+  // 3 -> personalized
+  // 4 -> random/new
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'enum',
+    enum: selectedFromCategoryEnum,
+    enumName: 'selected_from_category_enum',
+  })
+  selected_from_type: selectedFromCategoryEnum;
+
+  @Column({ nullable: true, default: null })
+  key_category: string;
 
   @Column({ nullable: true, type: 'int4' })
   influencer_id: number;

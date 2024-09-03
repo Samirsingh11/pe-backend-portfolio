@@ -434,7 +434,7 @@ export class ActivityService {
 
     const direct_friends = await this.searchService.getDirectRelations(
       user_id,
-      RelationsStatusEnum.approved,
+      [RelationsStatusEnum.approved],
     );
 
     const response: {
