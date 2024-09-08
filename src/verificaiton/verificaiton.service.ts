@@ -181,7 +181,7 @@ export class VerificaitonService {
 
     otp_data.retries += otp_data.retries + 1;
 
-    if (otp_data.otp == verification_data.otp) {
+    if (otp_data.otp != verification_data.otp) {
       return {
         result: '0',
         type: verification_data.type,
