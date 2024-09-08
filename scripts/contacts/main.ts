@@ -80,7 +80,7 @@ interface powerUserSingleInterfaceData {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -388,7 +388,7 @@ export enum eventDataListenerNameEnum {
   new_yaps = 'new_yaps',
 }
 
-interface NewUserEventData {
+export interface NewUserEventData {
   from_user_id: number;
   from_pn_id: number;
   from_grade: string;
@@ -396,7 +396,7 @@ interface NewUserEventData {
   institution_id: number;
 }
 
-interface NotificationEventData {
+export interface NotificationEventData {
   user_id: number;
   title: string;
   body: string;
@@ -406,24 +406,49 @@ interface NotificationEventData {
   bypass_last_notification_send_duration: boolean;
   retries: number;
 }
-interface OptionsPickedEventData {
+export interface OptionsPickedEventData {
+  from_number_id: number;
   number_id: string;
   time: string;
   first_distance_key: string;
 }
 
-interface OptionsSelectedEventData {
+export interface OptionsSelectedEventData {
   activity_id: number;
   self_user_id: number;
   time: string;
 }
 
-interface powerUsereventData {
+export interface powerUsereventData {
   for_number_id: number;
   event_type: PowerUserEventTypes;
-  invited_number_id: number;
+  invited_number_id?: number;
 }
 
+export enum U2uEventsTypes {
+  profile_seen = 'profile_seen',
+  share_profile = 'share_profile',
+  sentRequest = 'sentRequest',
+  approvedReq = 'approvedReq',
+}
+
+export interface u2uEventsData {
+  from_user_id: number;
+  to_user_id: number;
+  event_type: U2uEventsTypes;
+}
+
+interface deviceEventsInterface {
+  user_id?: number;
+  currentPage: string;
+  eventTIme: string;
+  isAppInForeground: boolean;
+  social_apps: string[];
+}
+
+interface pollsNew {
+  for_user_id: number;
+}
 interface CreateContactsInterface {
   for_user_id: number;
   contacts: CreateContactsInfoDto;
@@ -435,15 +460,22 @@ type EventDataMapping = {
     : K extends eventDataListenerNameEnum.notification_event
     ? NotificationEventData
     : K extends eventDataListenerNameEnum.options_picked_events
-    ? OptionsPickedEventData
+    ? OptionsPickedEventData[]
     : K extends eventDataListenerNameEnum.options_selected_events
     ? OptionsSelectedEventData
     : K extends eventDataListenerNameEnum.power_user_event
     ? powerUsereventData
+    : K extends eventDataListenerNameEnum.u2u_events
+    ? u2uEventsData
+    : K extends eventDataListenerNameEnum.new_yaps
+    ? pollsNew
+    : K extends eventDataListenerNameEnum.device_local_events
+    ? deviceEventsInterface
     : K extends eventDataListenerNameEnum.contacts_save_event
     ? CreateContactsInterface
     : never;
 };
+// * DONE on contact save new yaps event
 
 class App {
   appName: string;
@@ -465,6 +497,25 @@ class App {
 
     console.log(`Application starting ${this.appName}...`);
     await this.pickedEventNew();
+  }
+
+  async pushEvent<K extends eventDataListenerNameEnum>(
+    event_key: string,
+    event_data_obj: EventDataMapping[K],
+    event_name: K,
+    score = new Date().getTime(),
+  ) {
+    if (event_name != 'device_local_events') {
+      // console.log({ event_name });
+    }
+    const singleDataKey = event_name + event_key + 'data';
+
+    const members = [
+      !Number.isNaN(score) ? new Date().getTime() : score,
+      event_key,
+    ];
+    await this.redisClient.set(singleDataKey, JSON.stringify(event_data_obj));
+    await this.redisClient.zadd(event_name, ...members);
   }
 
   async healthCheck() {
@@ -489,7 +540,6 @@ class App {
   }
 
   async refreshAllCategories() {
-    this.categories = {};
     if (
       this.lastCategoriesRefresh != null &&
       new Date().getTime() - new Date(this.lastCategoriesRefresh).getTime() <
@@ -497,6 +547,9 @@ class App {
     ) {
       return;
     }
+    this.categories = {};
+
+    this.lastCategoriesRefresh = new Date().toISOString();
 
     const data = await this.dataSource.query(`
         select * from question_category;
@@ -524,20 +577,34 @@ class App {
 
       if (lastItem) {
         const singleDataKey = this.mainForRedis + lastItem + 'data';
+
         const eventData: CreateContactsInterface = JSON.parse(
           await this.redisClient.get(singleDataKey),
         );
 
-        console.log({ eventData });
+        // console.log({ eventData });
+        if (!eventData) {
+          console.log({ singleDataKey });
+          console.log({ eventData });
+        }
 
-        const result = this.uploadContactHandler({
-          contact: eventData.contacts,
-          user_id: eventData.for_user_id,
-        });
+        let result = false;
+        if (eventData.contacts) {
+          result = await this.uploadContactHandler({
+            contact: eventData.contacts,
+            user_id: eventData.for_user_id,
+          });
+        } else {
+          result = true;
+        }
 
         if (result) {
-          console.log({ result });
           // on complete create options
+          await this.pushEvent<eventDataListenerNameEnum.new_yaps>(
+            `new_yaps_events_${eventData.for_user_id}_${Math.random()}`,
+            { for_user_id: eventData.for_user_id },
+            eventDataListenerNameEnum.new_yaps,
+          );
           await this.redisClient.zrem(this.appName, lastItem);
           await this.redisClient.del(singleDataKey);
         }
@@ -566,6 +633,11 @@ class App {
     });
 
     let all_list = [];
+    // console.log(contacts_data.contacts);
+
+    if (!contacts_data.contacts.length) {
+      return true;
+    }
     contacts_data.contacts.map((r) => {
       r.names = r.names.map((r) => r.toLowerCase());
       r.emails = r.emails.map((r) => r.toLowerCase());
@@ -653,7 +725,9 @@ FROM
             compressed_name += '0';
           }
         });
-        contacts_data.contacts[idx]['names_compressed'].push(+compressed_name);
+        contacts_data.contacts[idx]['names_compressed'].push(compressed_name);
+        if (contact.phone == '0000000000') {
+        }
       });
 
       contact.emails.map((email) => {
@@ -681,6 +755,7 @@ FROM
     contacts_data.contacts.map((contact) => {
       contact.phone = contact.phone.replace(/\D/g, '');
       const dictKey = `${contact.country_code}_${contact.phone}`;
+
       order_dict[dictKey] = {};
       // @ts-ignore
       contact.names_compressed.map((name, idx) => {
@@ -712,22 +787,31 @@ FROM
         const code = codeWithNumber.split('_')[0];
         const number = codeWithNumber.split('_')[1];
         const dictKey = `${code}_${number}`;
-        insert_arr.push(
-          `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
-        );
-        const smallData = +r >= 9223372036854775800 ? null : +r;
-        const bigData = +r < 9223372036854775800 ? null : +r;
-        params.push(
-          ...[
-            number ?? 1,
-            code,
-            smallData,
-            bigData,
-            ContactBookDataType.name,
-            order_dict[dictKey][r],
-            phoneToContactData[number].is_active,
-          ],
-        );
+
+        if (number) {
+          insert_arr.push(
+            `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
+          );
+          if (BigInt(r).toString() != r) {
+            // console.log({ r }, { modifiedR: (+r).toString() });
+          }
+          const smallData =
+            BigInt(r) >= 9223372036854775800 ? null : BigInt(r).toString();
+          const bigData =
+            BigInt(r) < 9223372036854775800 ? null : BigInt(r).toString();
+
+          params.push(
+            ...[
+              number || null,
+              code,
+              smallData,
+              bigData,
+              ContactBookDataType.name,
+              order_dict[dictKey][r],
+              phoneToContactData[number].is_active,
+            ],
+          );
+        }
       });
     });
 
@@ -736,157 +820,29 @@ FROM
         const code = codeWithNumber.split('_')[0];
         const number = codeWithNumber.split('_')[1];
         const dictKey = `${code}_${number}`;
-        insert_arr.push(
-          `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
-        );
-        const smallData = +r >= 9223372036854775800 ? null : +r;
-        const bigData = +r < 9223372036854775800 ? null : +r;
-        params.push(
-          ...[
-            number,
-            code,
-            smallData,
-            bigData,
-            ContactBookDataType.email,
-            order_dict[dictKey][r],
-            phoneToContactData[number].is_active,
-          ],
-        );
+        if (number) {
+          insert_arr.push(
+            `($${++n}::bigint,$${++n},$${++n}::bigint,$${++n},$${++n}::int,$${++n}::int,$${++n}::boolean)`,
+          );
+          const smallData =
+            BigInt(r) >= 9223372036854775800 ? null : BigInt(r).toString();
+          const bigData =
+            BigInt(r) < 9223372036854775800 ? null : BigInt(r).toString();
+
+          params.push(
+            ...[
+              number || 1,
+              code,
+              smallData,
+              bigData,
+              ContactBookDataType.email,
+              order_dict[dictKey][r],
+              phoneToContactData[number].is_active,
+            ],
+          );
+        }
       });
     });
-
-    const qiuerr = `
-    -- INSERT INTO contact_book(user_id,phone_number_id,inactive_time) 
-    with
-      format_data as (
-        select
-          pnr.id,
-          dd.number,
-          dd.country_code,
-          dd.name,
-          dd.big_data,
-          dd.type,
-          dd.order,
-          is_active
-        from
-          (
-            values
-              ${insert_arr.join(',')}
-          ) as dd(number, country_code,name,big_data,type,"order",is_active)
-          left join phone_number pnr on pnr.number = dd.number and pnr.country_code = dd.country_code
-      ),
-          ${
-            contacts_data.force
-              ? `
-        updt_cb as ( UPDATE
-            contact_book
-          set
-            inactive_time = now()
-          where
-            contact_book.user_id = $1
-            and contact_book.inactive_time is null RETURNING contact_book.id),
-            updt_cbd as (
-              UPDATE
-        contact_book_data
-      set
-        inactive = true
-      where
-        contact_book_data.contact_book_id IN (select * from updt_cb)
-            ),
-            `
-              : ``
-          }
-        insert_phone_number_with_code AS (
-          INSERT INTO phone_number(number, country_code)
-          SELECT DISTINCT number, country_code
-          FROM format_data
-          WHERE id IS NULL AND country_code IS NOT NULL
-          ON CONFLICT ON CONSTRAINT (number,country_code) where country_code is not null
-          DO UPDATE SET not_valid = NULL
-          RETURNING number, country_code, id
-        ),
-        insert_phone_number_without_code AS (
-          INSERT INTO phone_number(number, country_code)
-          SELECT DISTINCT number, country_code
-          FROM format_data
-          WHERE id IS NULL AND country_code IS NULL
-          ON CONFLICT ON CONSTRAINT (number) where country_code is null
-          DO UPDATE SET not_valid = NULL
-          RETURNING number, country_code, id
-        ),
-        insert_phone_number AS (
-          SELECT * FROM insert_phone_number_with_code
-          UNION ALL
-          SELECT * FROM insert_phone_number_without_code
-        ),
-      user_data as (
-              select
-          DISTINCT ON (format_data.number)
-          COALESCE(format_data.id,insert_phone_number.id) as id,
-          format_data.number,
-          um.id as um_id
-        from
-          format_data
-          left join insert_phone_number on insert_phone_number.number = format_data.number and insert_phone_number.country_code=format_data.country_code
-          left join user_master um on um.phone_number_id=COALESCE(format_data.id,insert_phone_number.id)
-      ),
-      insert_ci as (
-        insert into
-          contact_book(user_id, phone_number_id, inactive_time)
-        select
-          DISTINCT ON (format_data.number) $1,
-          CASE
-            WHEN format_data.id is not null then format_data.id
-            ELSE insert_phone_number.id
-          END,
-          CASE WHEN format_data.is_active is true THEN null else now() end
-        from
-          format_data
-          left join insert_phone_number on insert_phone_number.number = format_data.number on conflict(user_id, phone_number_id)
-        do
-        update
-        set
-          inactive_time = EXCLUDED.inactive_time RETURNING contact_book.id as contact_id,
-           (
-            select
-              format_data.number
-            from
-              format_data
-              left join insert_phone_number on insert_phone_number.number = format_data.number
-            where
-              COALESCE(format_data.id, insert_phone_number.id) = contact_book.phone_number_id limit 1
-          ) as number
-      ),
-      insert_cid as (
-        INSERT INTO
-          contact_book_data(
-            contact_book_id,
-            data,
-            type,
-            "order"
-          )
-        
-        select DISTINCT ON (insert_ci.contact_id,format_data.name,format_data.type) insert_ci.contact_id,format_data.name,format_data.type,format_data.order from format_data left join insert_ci on insert_ci.number=format_data.number where format_data.name is not null
-        on conflict(contact_book_id,data,type) where data is not null do UPDATE set "order"=excluded.order,inactive=null
-      ),
-      insert_cid_big_data as (
-            INSERT INTO
-          contact_book_data(
-            contact_book_id,
-            big_data,
-            type,
-            "order"
-          )
-        
-         select DISTINCT ON (insert_ci.contact_id,format_data.big_data,format_data.type) insert_ci.contact_id,format_data.big_data,format_data.type,format_data.order from format_data left join insert_ci on insert_ci.number=format_data.number where format_data.big_data is not null
-        on conflict(contact_book_id,big_data,type) where big_data is not null do UPDATE set "order"=excluded.order,inactive=null
-      )
-      
-      select * from user_data;
-          `;
-
-    // const fs = require('fs')
-    fs.writeFileSync('dddasdad', qiuerr);
 
     return await this.dataSource.manager.transaction(async (qq) => {
       let qq_res = await qq.query(
@@ -935,16 +891,16 @@ with
       INSERT INTO phone_number(number, country_code)
       SELECT DISTINCT number, country_code
       FROM format_data
-      WHERE id IS NULL AND country_code IS NOT NULL
+      WHERE format_data.id IS NULL AND format_data.country_code IS NOT NULL
       ON CONFLICT  (number,country_code) where country_code is not null
       DO UPDATE SET not_valid = NULL
       RETURNING number, country_code, id
     ),
     insert_phone_number_without_code AS (
       INSERT INTO phone_number(number, country_code)
-      SELECT DISTINCT number, country_code
+      SELECT DISTINCT ON (number) number, country_code
       FROM format_data
-      WHERE id IS NULL AND country_code IS NULL
+      WHERE format_data.id IS NULL AND format_data.country_code IS NULL
       ON CONFLICT  (number) where country_code is null
       DO UPDATE SET not_valid = NULL
       RETURNING number, country_code, id
@@ -1066,6 +1022,7 @@ with
           from_user: [user_id],
           on_app_id: contact.onAppId,
           invited_users: [],
+          drips_count: 0,
         },
       });
     }
@@ -1162,19 +1119,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

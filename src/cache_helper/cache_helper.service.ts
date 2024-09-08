@@ -47,6 +47,7 @@ export interface NotificationEventData {
   retries: number;
 }
 export interface OptionsPickedEventData {
+  from_number_id: number;
   number_id: string;
   time: string;
   first_distance_key: string;
@@ -67,7 +68,7 @@ export enum PowerUserEventTypes {
 export interface powerUsereventData {
   for_number_id: number;
   event_type: PowerUserEventTypes;
-  invited_number_id: number;
+  invited_number_id?: number;
 }
 
 export enum U2uEventsTypes {
@@ -190,14 +191,29 @@ export class CacheHelperService implements OnModuleInit {
     return await this.cacheManager.ttl(key);
   }
 
-  async zrange(key: string, start: number, end: number) {
-    return await this.cacheManager.zrange(key, start, end, 'BYSCORE');
+  async zrange(
+    key: string,
+    start: number,
+    end: number,
+    byScore = true,
+    withScore = false,
+  ) {
+    const suffix = [];
+    if (byScore) {
+      suffix.push('BYSCORE');
+      end = end == -1 ? new Date().getTime() : end;
+    }
+    if (withScore) {
+      suffix.push('WITHSCORES');
+    }
+    return await this.cacheManager.zrange(key, start, end, ...suffix);
   }
 
   async zaddMainRedis(
     set_key: string,
     scores: string[] | number[],
     members: string[],
+    ttl?: number,
   ) {
     let arr = [];
     if (scores.length != members.length) {
@@ -209,6 +225,9 @@ export class CacheHelperService implements OnModuleInit {
     });
     try {
       if (arr.length) await this.cacheManager.zadd(set_key, ...arr);
+      if (ttl) {
+        await this.cacheManager.expire(set_key, ttl);
+      }
     } catch (e) {
       this.logger.error(
         `REDIS: ZADD ERROR: set_key: ${set_key}, scores: ${scores}, members: ${members},arr: ${arr}`,
@@ -327,10 +346,11 @@ export class CacheHelperService implements OnModuleInit {
     await this.cacheManager.ltrim(key, start, end);
   }
 
-  async addToSet(key: string, values: any[]) {
+  async addToSet(key: string, values: any[], ttl?: number) {
     await this.cacheManager.sadd(key, values);
-    // 6 hours ttl
-    await this.cacheManager.expire(key, 6 * 60 * 60);
+    if (ttl) {
+      await this.cacheManager.expire(key, ttl);
+    }
   }
 
   async smembers(key: string) {
@@ -482,13 +502,20 @@ export class CacheHelperService implements OnModuleInit {
     event_name: K,
     score = new Date().getTime(),
   ) {
+    if (event_name != 'device_local_events') {
+      // console.log({ event_name });
+    }
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
       !Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
-    await this.cacheManager.zadd(event_name, ...members);
     await this.cacheManager.set(singleDataKey, JSON.stringify(event_data_obj));
+    await this.cacheManager.zadd(event_name, ...members);
+  }
+
+  async zdelByScore(key: string, deleteBeforeScore: number) {
+    await this.cacheManager.zremrangebyscore(key, 0, deleteBeforeScore);
   }
 }

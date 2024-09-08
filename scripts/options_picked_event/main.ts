@@ -12,6 +12,8 @@ import { join } from 'path';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
+const specialUserChanceRateLimitUptoSeconds = 3 * 60 * 60;
+
 initializeConfig();
 async function initializeConfig() {
   const envConfig = dotenv.parse(fs.readFileSync('.env'));
@@ -34,7 +36,7 @@ export const randomRangeSleep = async (max: number, min: number) => {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -128,6 +130,7 @@ interface NotificationEventData {
   retries: number;
 }
 interface OptionsPickedEventData {
+  from_number_id: number;
   number_id: string;
   time: string;
   first_distance_key: string;
@@ -204,33 +207,66 @@ class App {
         const singleDataKey = this.mainForRedis + lastItem + 'data';
         //! assuming only from special people are comming here
         const eventData: {
+          from_number_id: string;
           number_id: string;
           time: string;
           first_distance_key: string;
         }[] = JSON.parse(await this.redisClient.get(singleDataKey));
 
-        const bulkOps: {
-          update: { _index: ElasticSearchEnumValues; _id: string };
-          script: { source: string; params: { current_time: number } };
-        }[] = [];
+        const bulkOps: {}[] = [];
 
-        const existsCheckPromises = eventData.map((update) => {
-          const idToCheck =
-            update.number_id + (update.first_distance_key ?? '');
-          return esClient
-            .exists({
-              index: ElasticSearchEnumValues.special_user_scores_idx,
-              id: idToCheck,
-            })
-            .then((exists) => ({
-              exists,
-              fallbackId: update.number_id,
-              idToCheck,
-              update,
-            }));
-        });
+        const existsCheckPromises = [];
+        for (let i = 0; i < eventData.length; i++) {
+          const update = eventData[i];
+          const key = `special_user_chance_rate_${update.from_number_id}_${update.number_id}`;
+          const alreadyIncremented = (await this.redisClient.get(key))
+            ? true
+            : false;
 
-        Promise.all(existsCheckPromises).then((results) => {
+          if (alreadyIncremented) {
+            return;
+          }
+
+          await this.redisClient.setex(
+            key,
+            specialUserChanceRateLimitUptoSeconds,
+            1,
+          );
+
+          const idToCheck = update.first_distance_key ?? '';
+          // console.log({ idToCheck });
+          existsCheckPromises.push(
+            esClient
+              .exists({
+                index: ElasticSearchEnumValues.special_user_scores_idx,
+                id: idToCheck,
+              })
+              .then((exists) => ({
+                exists,
+                fallbackId: update.number_id,
+                idToCheck,
+                update,
+              })),
+          );
+        }
+
+        // const existsCheckPromises = eventData.map((update) => {
+        //   const idToCheck =
+        //     update.number_id + (update.first_distance_key ?? '');
+        //   return esClient
+        //     .exists({
+        //       index: ElasticSearchEnumValues.special_user_scores_idx,
+        //       id: idToCheck,
+        //     })
+        //     .then((exists) => ({
+        //       exists,
+        //       fallbackId: update.number_id,
+        //       idToCheck,
+        //       update,
+        //     }));
+        // });
+
+        await Promise.all(existsCheckPromises).then((results) => {
           results.forEach(({ exists, fallbackId, idToCheck, update }) => {
             let idToUpdate = idToCheck;
 
@@ -238,25 +274,36 @@ class App {
               idToUpdate = fallbackId;
             }
 
-            bulkOps.push({
-              update: {
-                _index: ElasticSearchEnumValues.special_user_scores_idx,
-                _id: idToUpdate,
-              },
-              script: {
-                source: `
-                  ctx._source.total_picked += 1;
-                  ctx._source.last_picked_time = params.current_time;
-                `,
-                params: {
-                  current_time: new Date(update.time).getTime(),
+            bulkOps.push(
+              {
+                update: {
+                  _index: ElasticSearchEnumValues.special_user_scores_idx,
+                  _id: idToUpdate,
                 },
               },
-            });
+              {
+                script: {
+                  source: `
+                    ctx._source.total_picked += 1;
+                    ctx._source.last_picked_time = params.current_time;
+                  `,
+                  params: {
+                    current_time: new Date(update.time).getTime(),
+                  },
+                },
+              },
+            );
           });
         });
 
-        await this.esClient.bulk({ body: bulkOps }, { maxRetries: 10 });
+        try {
+          const response = await this.esClient.bulk(
+            { body: bulkOps },
+            { maxRetries: 10, ignore: [404] },
+          );
+        } catch (e) {
+          throw e;
+        }
         await this.redisClient.zrem(this.appName, lastItem);
         await this.redisClient.del(singleDataKey);
       } else {
@@ -380,19 +427,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

@@ -14,6 +14,8 @@ import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
+// TODO: send notification
+
 initializeConfig();
 async function initializeConfig() {
   const envConfig = dotenv.parse(fs.readFileSync('.env'));
@@ -52,8 +54,14 @@ export const measure: {
   },
 };
 
+export enum InstitutionTypeEnum {
+  college = 'college',
+  school = 'school',
+}
+
 interface powerUserInterface {
   for_pn_id: number;
+  user_id: number;
   features: { name: string; count: number; expire: string }[];
   total_invites?: number;
   total_invited?: number;
@@ -80,7 +88,7 @@ interface powerUserSingleInterfaceData {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -363,7 +371,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: false,
+  logging: true,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -476,7 +484,7 @@ class App {
   async start() {
     const set = eventDataListenerNameEnum.u2u_events;
     const randomSufffix = Math.random();
-    this.appName = set + randomSufffix;
+    this.appName = set + '1';
     this.mainForRedis = set;
 
     console.log(`Application starting ${this.appName}...`);
@@ -505,7 +513,6 @@ class App {
   }
 
   async refreshAllCategories() {
-    this.categories = {};
     if (
       this.lastCategoriesRefresh != null &&
       new Date().getTime() - new Date(this.lastCategoriesRefresh).getTime() <
@@ -513,6 +520,9 @@ class App {
     ) {
       return;
     }
+    this.categories = {};
+
+    this.lastCategoriesRefresh = new Date().toISOString();
 
     const data = await this.dataSource.query(`
         select * from question_category;
@@ -557,81 +567,137 @@ class App {
 
         const key = `u2u_direct_score_increase_${eventData.from_user_id}_${eventData.to_user_id}_${eventData.event_type}`;
 
-        const hasAlreadyIncremented = await this.redisClient.get(key);
+        const hasAlreadyIncremented = await this.redisClient.get(
+          key,
+          async () => {
+            const ttl = await this.redisClient.ttl(key);
+            if (!ttl) await this.redisClient.expire(key, 24 * 60 * 60);
+          },
+        );
 
         if (!hasAlreadyIncremented) {
           await this.redisClient.setex(key, 3 * 60 * 60, 1);
 
-          const data = await this.dataSource.query(
-            `
-            select
-              um.gender,
-              pol.grade_status,
-              pol.institution_id,
-              upc.sub_category_id,
-              upc.main_category_id,
-              upc.sub_cat_val,
-              upc.score,
-              um.gender as self_gender,
-              self_pol.grade_status as self_grade_status,
-              pol.institution_id as self_insti_id,
-              ii.type,
-              um.phone_number_id
-            from
-              user_master um
-              left join user_master self_um on self_um.id = $2
-              left join phase_of_life self_pol self_pol on self_pol.id = um.curr_pol_id
-              left join institution ii on ii.id=pol.institution_id
-              left join phase_of_life pol on pol.id = um.curr_pol_id
-              left join lateral (
-                select
-                  upc.sub_category_id,
-                  upc.main_category_id,
-                  qsc.val as sub_cat_val.upc.score
+          const preProcessingData: {
+            phone_number_id: number;
+            gender: GenderEnum;
+            self_gender: GenderEnum;
+            self_grade: GradeStatusEnum;
+            self_insti: number;
+            self_insti_type: InstitutionTypeEnum;
+            other_user_insti: number;
+            other_user_grade_status: GradeStatusEnum;
+          } = (
+            await this.dataSource.query(
+              `
+                  select
+                  um.phone_number_id,
+                  um.gender,
+                  self_um.gender self_gender,
+                	pol.grade_status as self_grade,
+                  pol.institution_id as self_insti,
+                	ii.type as self_insti_type,
+                  pol_other_usr.institution_id as other_user_insti,
+                  pol_other_usr.grade_status as other_user_grade_status
                 from
-                  user_preferred_categories upc
-                  left join question_sub_category qsc on qsc.id = upc.sub_category_id
+                  user_master um
+                  left join phase_of_life pol_other_usr on pol_other_usr.id=um.curr_pol_id
+                  left join user_master self_um on self_um.id = $2
+                  left join phase_of_life pol on pol.id=self_um.curr_pol_id
+                  left join institution ii on ii.id=pol.institution_id
                 where
-                  upc.for_pn_id = um.phone_number_id
-                  and upc.inactive is not true
-                  and upc.sub_category_id is not null
-              ) as upc
-            where
-              um.id = $1
+                  um.id = $1
             `,
-            [eventData.to_user_id, eventData.from_user_id],
-          );
+              [eventData.to_user_id, eventData.from_user_id],
+            )
+          )[0];
+
+          const data = (
+            await this.getPowerUserData(
+              [preProcessingData.phone_number_id],
+              undefined,
+            )
+          )[preProcessingData.phone_number_id];
+
+          // const data = await this.dataSource.query(
+          //   `
+          //   select
+          //     um.gender,
+          //     pol.grade_status,
+          //     pol.institution_id,
+          //     upc.sub_category_id,
+          //     upc.main_category_id,
+          //     upc.sub_cat_val,
+          //     upc.score,
+          //     um.gender as self_gender,
+          //     self_pol.grade_status as self_grade_status,
+          //     pol.institution_id as self_insti_id,
+          //     ii.type,
+          //     um.phone_number_id
+          //   from
+          //     user_master um
+          //     left join user_master self_um on self_um.id = $2
+          //     left join phase_of_life self_pol on self_pol.id = um.curr_pol_id
+          //     left join institution ii on ii.id=pol.institution_id
+          //     left join phase_of_life pol on pol.id = um.curr_pol_id
+          //     left join lateral (
+          //       select
+          //         upc.sub_category_id,
+          //         upc.main_category_id,
+          //         qsc.val as sub_cat_val.upc.score
+          //       from
+          //         user_preferred_categories upc
+          //         left join question_sub_category qsc on qsc.id = upc.sub_category_id
+          //       where
+          //         upc.for_pn_id = um.phone_number_id
+          //         and upc.inactive is not true
+          //         and upc.sub_category_id is not null
+          //     ) as upc
+          //   where
+          //     um.id = $1
+          //   `,
+          //   [eventData.to_user_id, eventData.from_user_id],
+          // );
+
+          // console.log({ data });
 
           const { mainCategoriesToScoreMap, subCategoryIdToScoreMap } =
-            this.getScoreToCategory(data, eventData.event_type);
+            this.getScoreToCategory(
+              data,
+              eventData.event_type,
+              preProcessingData,
+            );
 
           const params = [];
           let paramn = 0;
           const paramsStr = [];
 
-          data.map((r) => {
-            params.push([
-              eventData.from_user_id,
-              r?.phone_number_id,
-              r.main_category_id,
-              r.main_category_id != 1
-                ? mainCategoriesToScoreMap[r.main_category_id]
-                : r.sub_category_id,
-              subCategoryIdToScoreMap[r.sub_cat_val] ?? 1,
-              subCategoryIdToScoreMap[r.sub_cat_val] ?? 1,
-            ]);
+          data.data.map((r) => {
+            params.push(
+              ...[
+                eventData.from_user_id,
+                preProcessingData.phone_number_id,
+                r.main_category_id,
+                r.main_category_id != 1
+                  ? mainCategoriesToScoreMap[r.main_category_id]
+                  : r.sub_category_id,
+                subCategoryIdToScoreMap[r.sub_cat_val] || 1,
+                subCategoryIdToScoreMap[r.sub_cat_val] || 1,
+              ],
+            );
             paramsStr.push(
-              `($${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn})`,
+              `($${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int)`,
             );
           });
 
           const subCatIdToVal = {};
+          const catIdToval = {};
 
-          data.map((r) => {
+          data.data.map((r) => {
             subCatIdToVal[r.sub_category_id] = r.sub_cat_val;
           });
 
-          if (data.length)
+          if (data.data.length)
             await this.dataSource.transaction(async (qq) => {
               const dbResponse = await qq.query(
                 `
@@ -641,15 +707,19 @@ class App {
                     user2_user_data
                   set
                     score = user2_user_data.score + 1,
-                    count = user2_user_data.count + 1 user2_user_data.inactive = null
+                    count = user2_user_data.count + 1, inactive = null
                   where
                     user2_user_data.user_1_id = $1
-                    and user2_user_data.to_pn_id = $2 returning user2_user_data.question_subcategory_id,
+                    and user2_user_data.to_pn_id = $2 returning user2_user_data.question_category_id,user2_user_data.question_subcategory_id,
                     user2_user_data.score
                 ),
-                as insrt_new_relations as (
-                  INSERT INTO
-                    user2_user_data(
+                format_query AS (
+                    SELECT * FROM (
+                      VALUES ${paramsStr.join(',')}  
+                    ) AS t(user_1_id, to_pn_id, question_category_id, question_subcategory_id, count, score)
+                  ),
+                  insrt_new_relations_not_null AS (
+                    INSERT INTO user2_user_data(
                       user_1_id,
                       to_pn_id,
                       question_category_id,
@@ -657,8 +727,14 @@ class App {
                       count,
                       score
                     )
-                  VALUES
-                    ${paramsStr.join(',')} ON CONFLICT (
+                    SELECT * FROM format_query where question_subcategory_id IS NOT NULL
+                    ON CONFLICT (user_1_id, to_pn_id, question_category_id, question_subcategory_id)
+                      WHERE question_subcategory_id IS NOT NULL
+                      DO NOTHING
+                    RETURNING question_category_id,question_subcategory_id, score
+                  ),
+                  insrt_new_relations_null AS (
+                    INSERT INTO user2_user_data(
                       user_1_id,
                       to_pn_id,
                       question_category_id,
@@ -666,27 +742,32 @@ class App {
                       count,
                       score
                     )
-                  DO
-                    NOTHING RETURNING question_subcategory_id,
-                    score
-                )
-              select
-                *
-              from
-                updt_existing_relations
-            union all
-            select * from insrt_new_relations
+                    SELECT * FROM format_query where question_subcategory_id IS NULL
+                    ON CONFLICT (user_1_id, to_pn_id, question_category_id)
+                      WHERE question_subcategory_id IS NULL
+                      DO NOTHING
+                    RETURNING question_category_id,question_subcategory_id, score
+                  )
+                   select
+                     *
+                   from
+                     updt_existing_relations
+                 union all
+                 select * from insrt_new_relations_not_null
+                 union all
+                 select * from insrt_new_relations_null
                   `,
-                [params],
+                params,
               );
 
               let promises = [];
               dbResponse.map((r) => {
                 const key =
                   eventData.from_user_id +
-                  subCatIdToVal[r.question_subcategory_id];
+                  (subCatIdToVal[r.question_subcategory_id] ||
+                    this.categories[r.question_category_id]);
 
-                const body = [r.score, r.question_subcategory_id];
+                const body = [r.score, preProcessingData.phone_number_id];
                 promises.push(this.redisClient.zadd(key, ...body));
               });
 
@@ -701,54 +782,86 @@ class App {
   }
 
   getScoreToCategory(
-    data: {
-      gender: GenderEnum;
-      grade_status: GradeStatusEnum;
-      institution_id: number;
-      sub_category_id: number;
-      main_category_id: number;
-      sub_cat_val: string;
-      score: number;
-      self_gender: GenderEnum;
-      self_grade_status: GradeStatusEnum;
-      self_insti_id: number;
-      type: string;
-    }[],
+    data: powerUserInterface,
     event_type: U2uEventsTypes,
+    preProcessingData: {
+      phone_number_id: number;
+      gender: GenderEnum;
+      self_gender: GenderEnum;
+      self_grade: GradeStatusEnum;
+      self_insti: number;
+      self_insti_type: InstitutionTypeEnum;
+      other_user_insti: number;
+      other_user_grade_status: GradeStatusEnum;
+    },
   ) {
     const subCategoryIdToScoreMap = {};
     const mainCategoriesToScoreMap = {};
-    // as of now adding crush and flirt to +1 if cross gender
-    data.map((r) => {
+
+    let sameGender = false;
+
+    const distanceKeysObjs = this.createGradeGenderDistanceObjs({
+      gender: preProcessingData.self_gender,
+      grade_status: preProcessingData.self_grade,
+      insti_type: preProcessingData.self_insti_type,
+    });
+
+    const orderDict: {
+      [key: string]: {
+        grade: string;
+        gender: GenderEnum;
+        score: number;
+      };
+    } = {};
+    distanceKeysObjs.map((r, idx) => {
+      orderDict[r.grade + '_' + r.gender] = r;
+    });
+
+    data.data.map((r) => {
       const grades = [
-        r.self_grade_status,
-        ...(measure[r.type][r.self_grade_status] || []),
+        preProcessingData.self_grade,
+        ...(measure[preProcessingData.self_insti_type][
+          preProcessingData.self_grade
+        ] || []),
       ];
       const { max, min } = U2uEventsToCategoryPowerPercentage[event_type];
       const distance =
-        r.institution_id != r.self_insti_id
+        preProcessingData.other_user_insti != preProcessingData.self_insti
           ? 0.05
           : (100 -
               this.calculatePercentage(
                 max,
                 min,
-                grades.findIndex((grade) => grade == r.grade_status),
+                grades.findIndex(
+                  (grade) => grade == preProcessingData.other_user_grade_status,
+                ),
                 1,
               )) /
             100;
       if (r.main_category_id == 1) {
-        subCategoryIdToScoreMap[r.sub_cat_val] = r.score * distance;
-      }
-
-      //   add condition of same grade when seems neccesary
-      if (
-        (r.gender == GenderEnum.male && r.self_gender == GenderEnum.female) ||
-        (r.gender == GenderEnum.female && r.self_gender == GenderEnum.male)
-      ) {
-        mainCategoriesToScoreMap[2] = 1;
-        mainCategoriesToScoreMap[3] = 1;
+        subCategoryIdToScoreMap[r.sub_cat_val] =
+          (subCategoryIdToScoreMap[r.sub_cat_val] ?? 0) +
+          r.chances *
+            distance *
+            (orderDict[r.from_grade + '_' + r.from_gender]?.score ?? 1);
       }
     });
+
+    // as of now adding crush and flirt to +1 if cross gender
+    //! add condition of same grade when seems neccesary
+
+    if (
+      (preProcessingData.gender == GenderEnum.male &&
+        preProcessingData.self_gender == GenderEnum.female) ||
+      (preProcessingData.gender == GenderEnum.female &&
+        preProcessingData.self_gender == GenderEnum.male)
+    ) {
+      Object.keys(this.categories).map((r) => {
+        if (this.categories[r] != 'general') {
+          mainCategoriesToScoreMap[r] = 1;
+        }
+      });
+    }
 
     return { subCategoryIdToScoreMap, mainCategoriesToScoreMap };
   }
@@ -974,16 +1087,17 @@ class App {
     }
   }
 
+  // little different tempGrade too just becase of invite
   async getPowerUserData(
     for_number_ids: number[],
     refetch = false,
   ): Promise<{
     [key: number]: powerUserInterface;
   }> {
-    if (for_number_ids.length) {
+    if (!for_number_ids.length) {
       return {};
     }
-    let promises = [];
+    let promises: any[] = [];
     const powerUsersDataKey = 'power_user_data_';
 
     for_number_ids.map((r) => {
@@ -1021,106 +1135,104 @@ class App {
     if (toFetchFromDb.length) {
       const dbResult = await this.dataSource.query(
         `
-      select
-  upc.for_pn_id,
+     SELECT
+  pnr.id as for_number_id,
+  um.id as user_master_id,
   upc.from_grade,
   upc.from_gender,
   upc.main_category_id,
   upc.sub_category_id,
   upc.last_choosen_time,
   upr.features,
-  upr.score, -- think of taking score too help in boosting once again after sometime use score or count alternatively
+  upr.counts,
   upr.expries,
-  um.invite_count as has_invited,
-  pnr.invite_count as has_been_invited,
-  upc.chances,
-  qsc.val as sub_cat_val,
-  qc.val as cat_val,
+  um.invite_count AS has_invited,
+  pnr.invite_count AS has_been_invited,
+  upc.score,
+  -- think of taking score too help in boosting once again after sometime use score or count alternatively
+  qsc.val AS sub_cat_val,
+  qc.val AS cat_val,
   um.gender,
   pol.grade_status,
   pol.institution_id,
   um.creation_datetime,
-  gtd_frst.start_timestamp as frst_start_timestamp,
-  gtd_frst.end_timestamp as frst_end_timestamp,
-  gtd_second.start_timestamp as gtd_second_start_timestamp,
-  gtd_second.end_timestamp as gtd_second_end_timestamp.
+  gtd_frst.start_timestamp AS frst_start_timestamp,
+  gtd_frst.end_timestamp AS frst_end_timestamp,
+  gtd_second.start_timestamp AS gtd_second_start_timestamp,
+  gtd_second.end_timestamp AS gtd_second_end_timestamp,
   pnr_data.invite_from_data,
   pnr_data.instis
-from
-  user_preferred_categories upc
-  inner join question_sub_category qsc on qsc.id = upc.sub_category_id
-  inner join question_category qc on qc.id = upc.main_category_id
-  left join user_master um on um.phone_number_id = um.phone_number_id
-  left join phase_of_life pol on pol.id = um.curr_pol_id
-  left join phone_number pnr on pnr.id = upc.for_pn_id
-  left join lateral (
-    select
-      array_agg(pid.invite_from_data) as invite_from_data,
-      array_agg(pid.institution_id) as instis
-    from
+FROM
+  phone_number pnr
+  LEFT JOIN user_preferred_categories upc on upc.for_pn_id = pnr.id
+  AND upc.inactive IS NOT TRUE
+  AND upc.choses IS NOT TRUE
+  left JOIN question_sub_category qsc ON qsc.id = upc.sub_category_id
+  left JOIN question_category qc ON qc.id = upc.main_category_id
+  LEFT JOIN user_master um ON um.phone_number_id = pnr.id -- Changed from um.phone_number_id to upc.for_pn_id
+  LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
+  LEFT JOIN LATERAL (
+    SELECT
+      array_agg(DISTINCT pid.invite_from_data) AS invite_from_data,
+      array_agg(DISTINCT pid.institution_id) AS instis
+    FROM
       phone_invite_data pid
-    where
+    WHERE
       pid.phone_number_id = pnr.id
-  ) as pnr_data on true
-  left join LATERAL (
-    select
+  ) AS pnr_data ON true
+  LEFT JOIN LATERAL (
+    SELECT
       gtd.id,
       gtd.start_timestamp,
       gtd.end_timestamp
-    from
+    FROM
       golden_time_data gtd
-    where
-      gtd.pn_id = upc.for_pn_id
+    WHERE
+      gtd.pn_id = pnr.id
       and gtd.day_of_the_week = $1
-      and (
+      AND (
         gtd.end_timestamp > now()
-        or (
+        OR (
           gtd.start_timestamp > now()
-          and now() - gtd.start_timestamp < interval '1 hour'
+          AND now() - gtd.start_timestamp < interval '1 hour'
         )
       )
-    limit
+    ORDER BY
+      gtd.start_timestamp ASC
+    LIMIT
       1
-  ) as gtd_frst on true
-  left join LATERAL (
-    select
+  ) AS gtd_frst ON true
+  LEFT JOIN LATERAL (
+    SELECT
       gtd.start_timestamp,
-      gtd.end_timestamp,
-    from
+      gtd.end_timestamp
+    FROM
       golden_time_data gtd
-    where
-      gtd.pn_id = upc.for_pn_id
-      and gtd.start_timestamp > gtd_frst.start_timestamp
-      and gtd.id != gtd_frst.id
-      and (
+    WHERE
+      gtd.pn_id = pnr.id
+      AND gtd.start_timestamp > gtd_frst.start_timestamp
+      AND gtd.id != gtd_frst.id
+      AND (
         gtd.end_timestamp > now()
-        or (
+        OR (
           gtd.start_timestamp > now()
-          and now() - gtd.start_timestamp < interval '1 hour'
+          AND now() - gtd.start_timestamp < interval '1 hour'
         )
-        order by
-          gtd.start_timestamp asc
-        limit
-          1
-      ) as gtd_second on true
-      left join lateral (
-        select
-          array_agg(ff.feature_name) as features,
-          array_agg(upr.count) as counts,
-          array_agg(upr.expiry_time) as expries
-        from
-          user_product_relation upr
-          left join feature ff on ff.id = upr.feature_id
-          and ff.feature_name IN ('premium', 'reveal', 'hint')
-        where
-          upr.user_id = um.id
-          and (
-            upr.count > 0
-            OR upr.expiry_time > now()
-          )
-        limit
-          1
-      ) as upr on true
+      )
+    ORDER BY
+      gtd.start_timestamp ASC
+    LIMIT
+      1
+  ) AS gtd_second ON true
+  LEFT JOIN LATERAL (
+    select
+      array_agg(ff.feature_name) as features,
+      array_agg(upr.count) as counts,
+      array_agg(upr.expiry_time) as expries
+    from
+      user_product_relation upr
+      left join feature ff on ff.id = upr.feature_id
+      and ff.feature_name IN ('premium', 'reveal', 'hint')
     where
       upr.user_id = um.id
       and (
@@ -1129,12 +1241,11 @@ from
       )
     limit
       1
-  ) as upr on true
-where
-  upc.for_pn_id IN (${for_number_ids.map((r, idx) => `$${idx + 2}`)})
-  and upc.inactive is not true
-  and upc.choses is not true
-        `,
+  ) AS upr ON true
+WHERE
+  pnr.id IN (${for_number_ids.map((r, idx) => `$${idx + 2}`)})
+  
+`,
         [new Date().getDay(), ...for_number_ids],
       );
 
@@ -1146,75 +1257,110 @@ where
 
       const userData = {};
 
-      let tempInstitutionId;
+      let tempInstitutionId: any;
+      let tempGrade: any;
 
       const numberToInstitutionIdsPopularityGender = {};
 
-      dbResult.map((r) => {
-        if (!numberToInstitutionIdsPopularityGender[r.for_number_id]) {
-          numberToInstitutionIdsPopularityGender[r.for_number_id] = {};
-        }
-        const jsonData = r.invite_from_data;
-        const institutions = r.instis;
+      dbResult.map(
+        (r: {
+          for_number_id: string | number;
+          invite_from_data: any;
+          instis: never[];
+        }) => {
+          if (!numberToInstitutionIdsPopularityGender[r.for_number_id]) {
+            numberToInstitutionIdsPopularityGender[r.for_number_id] = {};
+          }
+          const jsonData = r.invite_from_data;
+          const institutions = r.instis || [];
 
-        const institutions_score = {};
+          const institutions_score = {};
 
-        institutions.map((insti) => {
-          let total_score = 0;
-          Object.keys(jsonData).map((gradeKey) => {
-            Object.keys(jsonData[gradeKey]).map((genderKey) => {
-              total_score += jsonData[gradeKey][genderKey] ?? 0;
-            });
+          institutions.map((insti: string | number) => {
+            let total_score = 0;
+            jsonData.map(
+              (obj: { [x: string]: { [x: string]: string | number } }) => {
+                Object.keys(obj).map((gradeKey) => {
+                  Object.keys(obj[gradeKey]).map((genderKey) => {
+                    total_score += +obj[gradeKey][genderKey] ?? 0;
+                  });
+                });
+              },
+            );
+            institutions_score[insti] = total_score;
           });
-          institutions_score[insti] = total_score;
-        });
 
-        numberToInstitutionIdsPopularityGender[r.for_number_id] =
-          institutions_score;
+          numberToInstitutionIdsPopularityGender[r.for_number_id] =
+            institutions_score;
+        },
+      );
+
+      dbResult.map((r: { institution_id: any; grade_status: any }) => {
+        tempInstitutionId = tempInstitutionId ?? r.institution_id;
+        tempGrade = tempGrade ?? r.grade_status;
       });
 
-      dbResult.map((r) => {
-        tempInstitutionId = r.institution_id;
-      });
+      dbResult.map(
+        (r: {
+          for_number_id: string | number;
+          grade_status: any;
+          user_master_id: any;
+          gender: any;
+          institution_id: any;
+          has_invited: any;
+          creation_datetime: any;
+          has_been_invited: any;
+          frst_start_timestamp: any;
+          frst_end_timestamp: any;
+          gtd_second_start_timestamp: Date;
+        }) => {
+          if (!userData[r.for_number_id]) {
+            userData[r.for_number_id] = {};
+          }
 
-      dbResult.map((r) => {
-        if (!userData[r.for_pn_id]) {
-          userData[r.for_pn_id] = {};
-        }
+          userData[r.for_number_id]['grade'] = r.grade_status;
+          userData[r.for_number_id]['um_id'] = r.user_master_id;
+          userData[r.for_number_id]['gender'] = r.gender;
+          userData[r.for_number_id]['institution_id'] =
+            r.institution_id ?? tempInstitutionId;
+          userData[r.for_number_id]['invite_count'] = r.has_invited;
+          userData[r.for_number_id]['creation_datetime'] = r.creation_datetime;
+          userData[r.for_number_id]['has_been_invited_count'] =
+            numberToInstitutionIdsPopularityGender[r.for_number_id][
+              r.institution_id ?? tempInstitutionId
+            ] ?? r.has_been_invited;
+          userData[r.for_number_id]['golden_time_start'] =
+            r.frst_start_timestamp;
+          userData[r.for_number_id]['golden_time_end'] = r.frst_end_timestamp;
+          userData[r.for_number_id]['next_golden_time_in'] =
+            r.gtd_second_start_timestamp ??
+            new Date(new Date().getTime() + 24 * 60 * 60 * 1000);
+        },
+      );
 
-        userData[r.for_pn_id]['grade'] = r.grade_status;
-        userData[r.for_pn_id]['gender'] = r.gender;
-        userData[r.for_pn_id]['institution_id'] =
-          r.institution_id ?? tempInstitutionId;
-        userData[r.for_pn_id]['invite_count'] = r.has_invited;
-        userData[r.for_pn_id]['creation_datetime'] = r.creation_datetime;
-        userData[r.for_pn_id]['has_been_invited_count'] =
-          numberToInstitutionIdsPopularityGender[
-            r.institution_id ?? tempInstitutionId
-          ] ?? r.has_been_invited;
-        userData[r.for_pn_id]['golden_time_start'] = r.frst_start_timestamp;
-        userData[r.for_pn_id]['golden_time_end'] = r.frst_end_timestamp;
-        userData[r.for_pn_id]['next_golden_time_in'] =
-          r.gtd_second_start_timestamp ??
-          new Date(new Date().getTime() + 24 * 60 * 60 * 1000);
-      });
+      dbResult.map(
+        (r: {
+          for_number_id: string | number;
+          features: any;
+          counts: any;
+          expries: any;
+        }) => {
+          if (!userFeatures[r.for_number_id]) {
+            const features = r.features;
+            const counts = r.counts;
+            const expries = r.expries;
+            userFeatures[r.for_number_id] = [];
 
-      dbResult.map((r) => {
-        if (!userFeatures[r.for_pn_id]) {
-          const features = r.features;
-          const counts = r.counts;
-          const expries = r.expries;
-          userFeatures[r.for_pn_id] = [];
-
-          features.map((feature, idx) => {
-            userFeatures[r.for_pn_id].push({
-              name: feature,
-              count: counts[idx],
-              expire: expries[idx],
+            features?.map((feature: any, idx: string | number) => {
+              userFeatures[r.for_number_id].push({
+                name: feature,
+                count: counts[idx],
+                expire: expries[idx],
+              });
             });
-          });
-        }
-      });
+          }
+        },
+      );
 
       const dataCheckForUser = {};
 
@@ -1222,41 +1368,44 @@ where
       for (let i = 0; i < dbResult.length; i++) {
         const data = dbResult[i];
 
-        if (!dataCheckForUser[data.for_pn_id]) {
-          dataCheckForUser[data.for_pn_id] = {};
+        if (!dataCheckForUser[data.for_number_id]) {
+          dataCheckForUser[data.for_number_id] = {};
         }
-        dataCheckForUser[data.for_pn_id][data.main_category_id] = 1;
+        dataCheckForUser[data.for_number_id][data.main_category_id] = 1;
 
-        if (!localData[data.for_pn_id]) {
+        if (!localData[data.for_number_id]) {
           // @ts-ignore
-          localData[data.for_pn_id] = {};
-          localData[data.for_pn_id].for_pn_id = data.for_pn_id;
+          localData[data.for_number_id] = {};
+          localData[data.for_number_id].for_pn_id = data.for_number_id;
 
-          localData[data.for_pn_id].features =
-            userFeatures[data.for_pn_id] || [];
+          localData[data.for_number_id].features =
+            userFeatures[data.for_number_id] || [];
 
-          localData[data.for_pn_id].total_invites =
-            userData[data.for_pn_id].has_been_invited;
+          localData[data.for_number_id].total_invites =
+            userData[data.for_number_id].has_been_invited;
 
-          localData[data.for_pn_id].total_invited =
-            userData[data.for_pn_id].invite_count;
+          localData[data.for_number_id].user_id =
+            userData[data.for_number_id].um_id;
 
-          localData[data.for_pn_id].creation_datetime =
-            userData[data.for_pn_id].creation_datetime;
+          localData[data.for_number_id].total_invited =
+            userData[data.for_number_id].invite_count;
 
-          localData[data.for_pn_id].golden_time_start =
-            userData[data.for_pn_id]?.golden_time_start;
+          localData[data.for_number_id].creation_datetime =
+            userData[data.for_number_id].creation_datetime;
 
-          localData[data.for_pn_id].golden_time_end =
-            userData[data.for_pn_id]?.golden_time_end;
+          localData[data.for_number_id].golden_time_start =
+            userData[data.for_number_id]?.golden_time_start;
 
-          localData[data.for_pn_id].next_golden_time_in =
-            userData[data.for_pn_id]?.next_golden_time_in;
+          localData[data.for_number_id].golden_time_end =
+            userData[data.for_number_id]?.golden_time_end;
 
-          localData[data.for_pn_id]['data'] = [];
+          localData[data.for_number_id].next_golden_time_in =
+            userData[data.for_number_id]?.next_golden_time_in;
+
+          localData[data.for_number_id]['data'] = [];
         }
 
-        localData[data.for_pn_id]['data'].push({
+        localData[data.for_number_id]['data'].push({
           chances: Math.floor(data.score),
           from_grade: data.from_grade,
           from_gender: data.from_gender,
@@ -1291,12 +1440,11 @@ where
         if (missedCategories.length == Object.keys(this.categories).length) {
           toReturn[r] = {
             for_pn_id: r,
+            user_id: userData[r].um_id,
             institution_id: userData[r]?.institution_id || tempInstitutionId,
             features: userFeatures[r] || [],
-            total_invites:
-              numberToInstitutionIdsPopularityGender[r] ??
-              userData[r].has_been_invited,
-            total_invited: userData[r].invite_count,
+            total_invites: userData[r]?.has_been_invited_count || 0,
+            total_invited: userData[r]?.invite_count ?? 0,
             creation_datetime: userData[r]?.creation_datetime,
             golden_time_start: userData[r]?.golden_time_start,
             golden_time_end: userData[r]?.golden_time_end,
@@ -1307,10 +1455,12 @@ where
           };
         }
 
+        // console.log({ tempGrade });
+
         missedCategories.map((cate) => {
           toReturn[r]['data'].push({
             chances: 0,
-            from_grade: userData[r]?.grade,
+            from_grade: userData[r]?.grade ?? tempGrade,
             from_gender: userData[r]?.gender,
             main_category_id: cate,
             sub_category_id: null,
@@ -1449,10 +1599,63 @@ where
     });
   }
 
+  createGradeGenderDistanceObjs(user: {
+    grade_status: any;
+    gender: any;
+    insti_type: any;
+  }) {
+    let result: { grade: string; gender: GenderEnum; score: number }[] = [];
+
+    const allGenders = [];
+
+    const genders = [user.gender];
+
+    if (user.gender == GenderEnum.male) {
+      genders.push(...[GenderEnum.female, GenderEnum.nonbinary]);
+    } else if (user.gender == GenderEnum.female) {
+      genders.push(...[GenderEnum.male, GenderEnum.nonbinary]);
+    } else {
+      genders.push(...[GenderEnum.male, GenderEnum.female]);
+    }
+
+    ['grade', 'gender'].map((root) => {
+      if (root == 'grade') {
+        genders.map((r) => {
+          result.push({ grade: user.grade_status, gender: r, score: 1 });
+        });
+      } else {
+        measure[user.insti_type]?.[user.grade_status].map((r) => {
+          genders.map((gen) => {
+            result.push({ gender: gen, grade: r, score: 0 });
+          });
+        });
+      }
+    });
+
+    const max = 25;
+    const min = 0;
+
+    result.map((r, idx) => {
+      if (!r.score) {
+        const percentage = this.calculatePercentage(
+          result.length - 3,
+          0,
+          idx,
+          2,
+        );
+
+        r.score = percentage * max;
+      }
+    });
+
+    return result;
+  }
+
   createDistanceKey(
     user: { insti_id: any; grade_status: any; gender: any; insti_type: any },
     question_subtype,
   ) {
+    const dict = {};
     const keys = [];
     const defKey = [
       user.insti_id,
@@ -1551,19 +1754,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

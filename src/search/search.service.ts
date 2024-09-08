@@ -36,9 +36,27 @@ import {
   userResultLength,
   totalInstiLength,
   profileSuggestionTotalLen,
+  esGlobalMinScore,
+  randomContactUserDecay,
+  randomContactUserMinScoreLowPotentialUser,
+  eleminatingAfterOnAppUserPowerProp,
+  SchoolUsersWithNearestNeighboursDecay,
+  SchoolUsersWithNearestNeighboursEleminatingBoostPowerProp,
+  distanceBasedTopContactsNotOnAppDecay,
+  SchoolUsersWithNearestNeighboursMinScoreLowPotentialUser,
+  globalMaxDecay,
+  specialUserMaxDecay,
+  notSoSpecialUserMaxDecay,
+  globalLowScoreProbability,
+  specialLowScoreProbability,
+  schoolUserRandomProp,
+  friendUserRandomProp,
+  randomContactRandomProp,
 } from '../app.constants';
 import { measure } from '../questions/questions.service';
 import { shuffle } from '../utils/shuffle_arr.util';
+import { GenderEnum } from '../user/enums/user.enum';
+import { weightedRandomSelect } from '../utils/weighted_random_select.util';
 
 const productData = {
   premium: {
@@ -277,14 +295,21 @@ export class SearchService {
       city: string;
     }[],
   ) {
+    const doneDict = {};
     let promises = [];
     for (let i = 0; i < data.length; i++) {
       const doc = data[i];
 
+      if (doneDict[doc.institution_name]) {
+        continue;
+      }
+      doneDict[doc.institution_name] = true;
+
       promises.push([
-        this.userRepo.manager.transaction(async (qq) => {
-          await qq.query(
-            `
+        this.userRepo.manager
+          .transaction(async (qq) => {
+            await qq.query(
+              `
 INSERT INTO
   institution(
     id,
@@ -299,21 +324,22 @@ INSERT INTO
 VALUES
   ($1, $2, $3, $4, $5,ST_SetSRID(ST_MakePoint($6, $7), 4326),$8,$9)
         `,
-            [
-              doc.id,
-              doc.institution_name,
-              doc.number_of_members,
-              doc.ins_type,
-              null,
-              doc.location.lon,
-              doc.location.lat,
-              doc.county,
-              doc.city,
-            ],
-          );
+              [
+                doc.id,
+                doc.institution_name,
+                doc.number_of_members,
+                doc.ins_type,
+                null,
+                doc.location.lon,
+                doc.location.lat,
+                doc.county,
+                doc.city,
+              ],
+            );
 
-          this.indexDocument(doc, ElasticSearchEnumValues.insti_idx);
-        }),
+            this.indexDocument(doc, ElasticSearchEnumValues.insti_idx);
+          })
+          .catch((e) => e),
       ]);
 
       if (i % 50 == 0 && i > 1) {
@@ -643,12 +669,270 @@ VALUES
 
     return friends;
   }
+
+  createGradeGenderDistanceObjs(user: {
+    grade_status: any;
+    gender: any;
+    insti_type: any;
+  }) {
+    let result: { [key: string]: number } = {};
+
+    const allGrades = [
+      user.grade_status,
+      ...measure[user.insti_type]?.[user.grade_status],
+    ];
+    const allGradesDict = {};
+    allGrades.map((r) => {
+      allGradesDict[r] = 1;
+    });
+    if (user.insti_type == InstitutionTypeEnum.school) {
+      [
+        GradeStatusEnum.GRADE10,
+        GradeStatusEnum.GRADE11,
+        GradeStatusEnum.GRADE12,
+        GradeStatusEnum.GRADE9,
+      ].map((r) => {
+        if (!allGradesDict[r]) {
+          allGrades.push(r);
+        }
+      });
+    }
+
+    const genders = [user.gender];
+
+    if (user.gender == GenderEnum.male) {
+      genders.push(...[GenderEnum.female, GenderEnum.nonbinary]);
+    } else if (user.gender == GenderEnum.female) {
+      genders.push(...[GenderEnum.male, GenderEnum.nonbinary]);
+    } else {
+      genders.push(...[GenderEnum.male, GenderEnum.female]);
+    }
+
+    let totalScore = 30;
+    let decayFactor = 0.9;
+
+    ['grade', 'gender'].map((root) => {
+      if (root == 'grade') {
+        genders.map((r, idx) => {
+          result[`${user.grade_status}_${r}`] = totalScore;
+          totalScore -= 1 + decayFactor ** ((idx / 3) * 0.5 * idx);
+        });
+      } else {
+        allGrades.map((r, idx) => {
+          genders.map((gen, idx2) => {
+            result[`${r}_${gen}`] = totalScore;
+            const totalIdx = idx + idx2;
+            totalScore -= 1 + decayFactor ** ((totalIdx / 3) * 0.5 * totalIdx);
+          });
+        });
+      }
+    });
+
+    return result;
+  }
+
+  async getDistanceBasedTopContacts(
+    user: User,
+    limit = 20,
+    exclude_number_list = [],
+    exclude_user_list = [],
+    lowPotentialNumbers = [],
+    on_app = false,
+  ) {
+    const instiUsers = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.user_idx,
+      _source: ['id', 'gender', 'grade'],
+      query: {
+        term: {
+          insti_id: user.curr_pol.institution.id,
+        },
+      },
+    });
+
+    const distanceKeys = this.createGradeGenderDistanceObjs({
+      gender: user.gender,
+      grade_status: user.curr_pol.grade_status,
+      insti_type: user.curr_pol.institution.type,
+    });
+
+    // const fs = require('fs');
+    // fs.writeFileSync(
+    //   'distance_keys_top_contacts',
+    //   JSON.stringify(distanceKeys),
+    // );
+
+    let scoreMultiplier: { user_id: number; score: number }[] = [];
+
+    instiUsers.hits.hits.map((r) => {
+      const userIdx: any = r._source;
+
+      scoreMultiplier.push({
+        user_id: userIdx.id,
+        score: distanceKeys[`${userIdx.grade}_${userIdx.gender}`] ?? 10,
+      });
+    });
+
+    // scoreMultiplier = scoreMultiplier.sort((a, b) => b.score - a.score);
+
+    const dataDict = {};
+    scoreMultiplier.map((r) => {
+      dataDict[r.user_id] = r.score;
+    });
+
+    let must_not = {
+      must_not: [],
+    };
+
+    const must = [];
+
+    if (!on_app) {
+      must_not.must_not.push({
+        exists: {
+          field: 'on_app_id',
+        },
+      });
+    } else {
+      must.push({
+        exists: {
+          field: 'on_app_id',
+        },
+      });
+    }
+    if (exclude_number_list.length) {
+      must_not['must_not'].push({
+        terms: {
+          number: exclude_number_list,
+        },
+      });
+    }
+    if (exclude_user_list.length) {
+      must_not['must_not'].push({
+        terms: {
+          on_app_id: exclude_user_list,
+        },
+      });
+    }
+
+    const body = {
+      index: ElasticSearchEnumValues.ci_idx,
+      size: limit,
+      query: {
+        function_score: {
+          query: {
+            bool: {
+              ...must_not,
+              must: [
+                ...must,
+                {
+                  term: {
+                    from_user: user.id,
+                  },
+                },
+              ],
+            },
+          },
+          // @ts-ignore
+          script_score: {
+            script: {
+              lang: 'painless',
+              source: `
+              Map scores = params.scores;
+              double maxDecay = ${distanceBasedTopContactsNotOnAppDecay};
+            Map lowPotentialNumbers = params.lowPotentialNumbers;
+            int total = 0;
+            for (def user : doc['from_user']) {
+                def userStr = user.toString();
+                if (scores.containsKey(userStr)) {
+                    total += scores.get(userStr);
+                }
+            }
+
+            if(doc['invited_users'].size() > 0){
+            
+            for (def user : doc['invited_users']) {
+                def userStr = user.toString();
+                if (scores.containsKey(userStr)) {
+                    total += scores.get(userStr) * 1.2;
+                }
+              }
+            }
+            
+            double finalScore =  total * 10000 + doc['from_user'].length;
+            
+            String numberKey = doc['number'].value.toString();
+            if (lowPotentialNumbers.containsKey(numberKey)) {
+              if(Math.random() < ${randomContactRandomProp}){
+                finalScore = 0;
+              }else{
+                finalScore = Math.log(Math.log10(finalScore));
+                finalScore = finalScore * Math.pow(maxDecay,lowPotentialNumbers[numberKey]);
+              }
+            }
+
+            return finalScore;
+              `,
+              params: {
+                scores: dataDict,
+                lowPotentialNumbers: (() => {
+                  const dict = {};
+
+                  lowPotentialNumbers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+
+                  return dict;
+                })(),
+              },
+            },
+          },
+          boost_mode: 'replace',
+        },
+      },
+      sort: [
+        {
+          _score: {
+            order: 'desc',
+          },
+        },
+      ],
+      // _source: ['number', 'on_app_id'],
+    };
+
+    // fs.writeFileSync('dhahd', JSON.stringify(body));
+
+    const result = await this.elasticsearchService.search(body);
+
+    return result.hits.hits.map((r) => {
+      return {
+        number_id: r._source['number'],
+        on_app_id: r._source['on_app_id'],
+      };
+    });
+  }
+
   async getRandomContactsUser(
     user_id: number,
     users: 'both' | 'onApp' | 'notOnApp',
     limit = 20,
+    exclude_list = [],
+    lowPotentialUsers = [],
   ): Promise<{ number: number; on_app_id: number }[]> {
     let query = {};
+
+    const must_not = { must_not: [] };
+    if (exclude_list.length) {
+      must_not['must_not'] = [
+        {
+          terms: {
+            id: exclude_list,
+          },
+        },
+      ];
+    }
     if (users == 'both') {
       query = {
         query: {
@@ -662,14 +946,54 @@ VALUES
                     },
                   },
                 ],
+                ...must_not,
               },
             },
             script: {
-              source: `if (doc['on_app_id'].size() != 0 && doc['on_app_id'].value != null){
-                return _score * 100;
-              }else{
-              return _score;
-            } `,
+              source: `
+          double maxDecay = ${randomContactUserDecay};
+          Map lowPotentialUsersDict = params.lowPotentialUserDict;
+                      
+          String numberKey = doc['number'].value.toString();
+          boolean isLowPotentialUser = lowPotentialUsersDict.containsKey(numberKey);
+          int isLowPotentialPower = 1;
+                      
+          if (isLowPotentialUser) {
+              isLowPotentialPower = lowPotentialUsersDict[numberKey];
+          }
+                      
+          double decay = isLowPotentialUser ? (Math.random() * Math.pow(maxDecay, isLowPotentialPower) : 1.0;
+                      
+          double baseScore = isLowPotentialUser ? maxDecay : maxDecay + Math.random();
+                      
+          double onAppIdBonus = 0.0;
+          if (doc['on_app_id'].size() != 0 && doc['on_app_id'].value != null) {
+              onAppIdBonus = Math.random() + 1;
+              if (isLowPotentialUser && Math.random() > ${eleminatingAfterOnAppUserPowerProp}) {
+                  onAppIdBonus = 0;
+              }
+          }
+                      
+          double totalScore = baseScore + onAppIdBonus;
+                      
+          double finalScore = totalScore * decay;
+                      
+          return finalScore;
+            `,
+              params: {
+                lowPotentialUserDict: (() => {
+                  const dict = {};
+                  lowPotentialUsers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+
+                  return dict;
+                })(),
+              },
             },
           },
         },
@@ -677,83 +1001,138 @@ VALUES
     } else if (users == 'onApp') {
       query = {
         query: {
-          bool: {
-            must: [
-              {
-                match: {
-                  from_user: user_id,
-                },
+          script_score: {
+            query: {
+              bool: {
+                must: [
+                  {
+                    match: {
+                      from_user: user_id,
+                    },
+                  },
+                  {
+                    exists: {
+                      field: 'on_app_id',
+                    },
+                  },
+                ],
+                ...must_not,
               },
-              {
-                exists: {
-                  field: 'on_app_id',
-                },
+            },
+            script: {
+              source: `
+          double maxDecay = ${randomContactUserDecay};
+          Map lowPotentialUsersDict = params.lowPotentialUserDict;
+                      
+          String numberKey = doc['number'].value.toString();
+          boolean isLowPotentialUser = lowPotentialUsersDict.containsKey(numberKey);
+          int isLowPotentialPower = 1;
+                      
+          if (isLowPotentialUser) {
+              isLowPotentialPower = lowPotentialUsersDict[numberKey];
+          }
+                      
+          double decay = isLowPotentialUser ? Math.random() * Math.pow(maxDecay,isLowPotentialPower) : 1.0;
+                      
+          double baseScore = isLowPotentialUser ? maxDecay : maxDecay + Math.random();
+                      
+          double totalScore = baseScore;
+                      
+          double finalScore = totalScore * decay;
+                      
+          return finalScore;
+            `,
+              params: {
+                lowPotentialUserDict: (() => {
+                  const dict = {};
+                  lowPotentialUsers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+
+                  return dict;
+                })(),
               },
-            ],
+            },
           },
         },
       };
     } else {
       query = {
         query: {
-          bool: {
-            must: [
-              {
-                match: {
-                  from_user: user_id,
-                },
+          script_score: {
+            query: {
+              bool: {
+                must: [
+                  {
+                    match: {
+                      from_user: user_id,
+                    },
+                  },
+                ],
+                must_not: [
+                  {
+                    exists: {
+                      field: 'on_app_id',
+                    },
+                  },
+                  ...must_not['must_not'],
+                ],
               },
-            ],
-            must_not: [
-              {
-                exists: {
-                  field: 'on_app_id',
-                },
+            },
+            script: {
+              source: `
+          double maxDecay = ${randomContactUserDecay};
+          Map lowPotentialUsersDict = params.lowPotentialUserDict;
+                      
+          String numberKey = doc['number'].value.toString();
+          boolean isLowPotentialUser = lowPotentialUsersDict.containsKey(numberKey);
+          int isLowPotentialPower = 1;
+                      
+          if (isLowPotentialUser) {
+              isLowPotentialPower = lowPotentialUsersDict[numberKey];
+          }
+                      
+          double decay = isLowPotentialUser ? Math.random() * Math.pow(maxDecay,isLowPotentialPower) : 1.0;
+                      
+          double baseScore = isLowPotentialUser ? maxDecay : maxDecay + Math.random();
+                      
+          double totalScore = baseScore;
+                      
+          double finalScore = totalScore * decay;
+                      
+          return finalScore;
+            `,
+              params: {
+                lowPotentialUserDict: (() => {
+                  const dict = {};
+                  lowPotentialUsers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+
+                  return dict;
+                })(),
               },
-            ],
+            },
           },
         },
       };
     }
 
     if (Object.keys(query).length) {
-      const fs = require('fs');
-      fs.writeFileSync(
-        'abccc',
-        JSON.stringify({
-          index: ElasticSearchEnumValues.ci_idx,
-          _source: ['number', 'on_app_id'],
-          size: limit,
-          body: query,
-          sort: [
-            {
-              _script: {
-                type: 'number',
-                script: {
-                  source: 'Math.random()',
-                },
-                order: 'asc',
-              },
-            },
-          ],
-        }),
-      );
       const result = await this.elasticsearchService.search({
         index: ElasticSearchEnumValues.ci_idx,
         _source: ['number', 'on_app_id'],
+        min_score: randomContactUserMinScoreLowPotentialUser,
         size: limit,
         body: query,
-        sort: [
-          {
-            _script: {
-              type: 'number',
-              script: {
-                source: 'Math.random()',
-              },
-              order: 'asc',
-            },
-          },
-        ],
       });
 
       return result.hits.hits.map(
@@ -827,6 +1206,7 @@ VALUES
     exclude_list = [] as number[],
     last_updt_time_order?: 'asc' | 'desc' | 'random',
     size = 15,
+    lowPotentialUsers = [],
   ): Promise<number[]> {
     let mustNot = {};
 
@@ -840,29 +1220,25 @@ VALUES
       ];
     }
 
-    const sort = {};
+    const sort = { sort: [] };
 
     if (last_updt_time_order === 'random') {
-      sort['sort'] = [
-        {
-          _script: {
-            type: 'number',
-            script: {
-              lang: 'painless',
-              source: 'Math.random()',
-            },
-            order: 'asc',
+      sort['sort'].push({
+        _script: {
+          type: 'number',
+          script: {
+            lang: 'painless',
+            source: 'Math.random()',
           },
+          order: 'asc',
         },
-      ];
+      });
     } else if (last_updt_time_order != null) {
-      sort['sort'] = [
-        {
-          'friends.last_updt_time': {
-            order: last_updt_time_order,
-          },
+      sort['sort'].push({
+        'friends.last_updt_time': {
+          order: last_updt_time_order,
         },
-      ];
+      });
     }
 
     const body = await this.elasticsearchService.search({
@@ -894,10 +1270,20 @@ VALUES
       ...sort,
     });
 
-    const friends =
+    let friends =
       body?.hits?.hits[0]?.inner_hits?.friends?.hits?.hits.map(
         (r) => r?._source?.friend_id,
       ) || [];
+
+    friends = weightedRandomSelect(
+      friends,
+      lowPotentialUsers,
+      [],
+      [],
+      friends.length,
+      friendUserRandomProp * 100,
+      true,
+    );
 
     return friends;
   }
@@ -1791,13 +2177,6 @@ VALUES
       }
     });
 
-    // console.log(
-    //   Object.keys(data_to_return).map((r) => {
-    //     console.log(r);
-    //     data_to_return[r].result.map((r) => console.log(r.first_name));
-    //   }),
-    // );
-
     return data_to_return;
     //   {
     //     "id",
@@ -2010,8 +2389,8 @@ VALUES
       },
     };
 
-    const fs = require('fs');
-    fs.writeFileSync('sam', JSON.stringify(ff));
+    // const fs = require('fs');
+    // fs.writeFileSync('sam', JSON.stringify(ff));
     const results = es_response.hits.hits.map((item: any) => item._source);
 
     if (!pagination_key) {
@@ -2232,7 +2611,7 @@ VALUES
           type: 'long',
           script: {
             source:
-              "if (doc.containsKey('from_user') && doc['from_user'].size() > 0) {emit(doc['from_user'].value.length() + 1);} else {emit(0);}",
+              "if (doc.containsKey('from_user') && doc['from_user'].size() > 0) {emit(doc['from_user'].size() + 1 + (1000 * doc['invited_users'].size() + (2 * doc['drips_count'].value) ));} else {emit(0);}",
           },
         },
       },
@@ -2251,7 +2630,7 @@ VALUES
       sort: [
         {
           freq: {
-            order: 'asc',
+            order: 'desc',
           },
         },
       ],
@@ -2410,79 +2789,238 @@ VALUES
     return response;
   }
 
+  distanceKeyFormatterWithScore(keys: string[]) {
+    const scale = 1.2; // 20% boost to perfect match in top list
+    const decayFactor = 0.9; // gradual decay
+
+    const resultDict = {};
+
+    keys.map((r, i) => {
+      resultDict[r] = 1 + scale * decayFactor ** ((i / 3) * 0.5 * i);
+    });
+
+    return resultDict;
+  }
+
   async questionOptionsAdvance(
     keys: string[],
     contact_ids: number[],
+    sub_cat_value: string,
     total_items = 4,
     exclude_list = [],
     lowPotentialUsers = [],
   ): Promise<number[]> {
     const result = [];
-    for (let i = 0; i < keys.length; i++) {
-      const esResult = await this.elasticsearchService.search({
-        size: total_items,
-        min_score: 0.15,
-        index: ElasticSearchEnumValues.global_scores_idx,
-        _source: ['number_id'],
-        query: {
-          bool: {
-            must: [
-              {
-                term: {
-                  category: keys[i],
-                },
+
+    const keysResult = this.distanceKeyFormatterWithScore(keys);
+
+    const body = {
+      size: total_items,
+      min_score: esGlobalMinScore,
+      index: ElasticSearchEnumValues.global_scores_idx,
+      _source: ['number_id'],
+      query: {
+        bool: {
+          must: [
+            {
+              terms: {
+                category: keys,
               },
-            ],
-            must_not: [
-              {
-                terms: {
-                  number_id: exclude_list,
-                },
+            },
+            {
+              bool: {
+                should: [
+                  {
+                    exists: {
+                      field: 'on_app_id',
+                    },
+                  },
+                  {
+                    terms: {
+                      number_id: contact_ids,
+                    },
+                  },
+                ],
+                minimum_should_match: 1,
               },
-            ],
-          },
+            },
+          ],
+          must_not: [
+            {
+              terms: {
+                number_id: exclude_list,
+              },
+            },
+          ],
         },
-        sort: [
-          {
-            _script: {
-              type: 'number',
-              script: {
-                lang: 'painless',
-                source: `
+      },
+      sort: [
+        {
+          _script: {
+            type: 'number',
+            script: {
+              lang: 'painless',
+              source: `
                   Map lowProbabilityMap = params.lowProbabilityMap;
+                  Map keysResult = params.keysData;
+                  double maxDecay = ${globalMaxDecay};
       
                   boolean isLowProbability = lowProbabilityMap.containsKey(doc['number_id'].value);
-      
-                  if (isLowProbability) {
-                    return Math.random() * 0.2;
-                  } else {
-                    return Math.random() + 0.2;
+                  int lowProbabilityScore = 1;
+                  if(isLowProbability){
+                    lowProbabilityScore = lowProbabilityMap[doc['number_id'].value];
                   }
+
+                  double boost = 1;
+                  if(keysResult.containsKey(doc['category'].value)){
+                    boost = keysResult[doc['category'].value];
+                  }
+
+                  if(isLowProbability && Math.random() < ${globalLowScoreProbability}){
+                    boost = (double) Math.max(1,Math.random() * (boost * 0.75)); // after 6 places before final grade level
+                  }
+                    
+                    double prob = doc['category'].value == params.excludedKey ? 0.95 : 0.80;
+                    if((isLowProbability && !doc['category'].value.contains(params.sub_cat_val) && Math.random() < prob) || lowProbabilityScore > 6) {
+                      boost = 0;
+                    }
+                    
+                  if (isLowProbability) {
+                    return Math.random() * Math.pow(maxDecay, lowProbabilityScore) * boost + boost;
+                  } else {
+                    return Math.random() + maxDecay * boost + boost;
+                  }
+                    
                 `,
-                params: {
-                  lowProbabilityMap: (() => {
-                    const dict = {};
-                    lowPotentialUsers.forEach((item) => (dict[item] = 1));
-                    return dict;
-                  })(),
-                },
+              params: {
+                excludedKey: keys[keys.length - 1],
+                sub_cat_val: sub_cat_value,
+                lowProbabilityMap: (() => {
+                  const dict = {};
+                  lowPotentialUsers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+                  return dict;
+                })(),
+
+                keysData: keysResult,
               },
-              order: 'desc',
+            },
+            order: 'desc',
+          },
+        },
+      ],
+    };
+
+    // fs.writeFileSync('asdasdas', JSON.stringify(body));
+
+    const esResult = await this.elasticsearchService.search({
+      size: total_items,
+      min_score: esGlobalMinScore,
+      index: ElasticSearchEnumValues.global_scores_idx,
+      _source: ['number_id'],
+      query: {
+        script_score: {
+          query: {
+            bool: {
+              must: [
+                {
+                  terms: {
+                    category: keys,
+                  },
+                },
+                {
+                  bool: {
+                    should: [
+                      {
+                        exists: {
+                          field: 'on_app_id',
+                        },
+                      },
+                      {
+                        terms: {
+                          number_id: contact_ids,
+                        },
+                      },
+                    ],
+                    minimum_should_match: 1,
+                  },
+                },
+              ],
+              must_not: [
+                {
+                  terms: {
+                    number_id: exclude_list,
+                  },
+                },
+              ],
             },
           },
-        ],
-      });
+          script: {
+            source: `
+              Map lowProbabilityMap = params.lowProbabilityMap;
+              Map keysResult = params.keysData;
+              double maxDecay = ${globalMaxDecay};
+  
+              boolean isLowProbability = lowProbabilityMap.containsKey(doc['number_id'].value);
+              int lowProbabilityScore = 1;
+              if(isLowProbability){
+                lowProbabilityScore = lowProbabilityMap[doc['number_id'].value];
+              }
 
-      esResult.hits.hits.map((r) => {
-        if (r?._source['number_id'] != null) {
-          result.push(r?._source['number_id']);
-          total_items -= 1;
-        }
-      });
-      if (total_items == 0) {
-        break;
+              double boost = 1;
+              if(keysResult.containsKey(doc['category'].value)){
+                boost = keysResult[doc['category'].value];
+              }
+
+              if(isLowProbability && Math.random() < ${globalLowScoreProbability}){
+                boost = (double) Math.max(1,Math.random() * (boost * 0.75)); // after 6 places before final grade level
+              }
+                
+                double prob = doc['category'].value == params.excludedKey ? 0.95 : 0.80;
+                if((isLowProbability && !doc['category'].value.contains(params.sub_cat_val) && Math.random() < prob) || lowProbabilityScore > 6) {
+                  boost = 0;
+                }
+                
+              if (isLowProbability) {
+                return Math.random() * Math.pow(maxDecay, lowProbabilityScore) * boost + boost;
+              } else {
+                return Math.random() + maxDecay * boost + boost;
+              }
+                
+            `,
+            params: {
+              excludedKey: keys[keys.length - 1],
+              sub_cat_val: sub_cat_value,
+              lowProbabilityMap: (() => {
+                const dict = {};
+                lowPotentialUsers.map((r) => {
+                  if (!dict[r]) {
+                    dict[r] = 1;
+                  } else {
+                    dict[r] += 1;
+                  }
+                });
+                return dict;
+              })(),
+
+              keysData: keysResult,
+            },
+          },
+        },
+      },
+    });
+
+    esResult.hits.hits.map((r) => {
+      if (r?._source['number_id'] != null) {
+        result.push(r?._source['number_id']);
+        total_items -= 1;
       }
-    }
+    });
 
     return result;
   }
@@ -2490,10 +3028,12 @@ VALUES
   async getSpecialUsers(
     keys: string[],
     contact_ids: number[],
+    sub_cat_value: string,
     total_items = 4,
     is_new = false,
     excludeList = [],
     lowPotentialUsers = [],
+    randomLowPotentialUserProbability = false,
   ): Promise<
     {
       number_id: number;
@@ -2504,6 +3044,10 @@ VALUES
       number_id: number;
       categoryKey: string;
     }[] = [];
+
+    const keysResult = this.distanceKeyFormatterWithScore(keys);
+    // const fs = require('fs');
+    // fs.writeFileSync('KeysResultSpecial', JSON.stringify(keysResult));
 
     let sortedIntervalBasedTypes = [];
     Object.keys(userBoostSettings).map((r) => {
@@ -2522,146 +3066,197 @@ VALUES
     let n = 0;
     sortedIntervalBasedTypes.map((r) => {
       // recurringData[]
-      for (let jj = n; jj < r.chances; jj++) {
+      const limit = n + r.chances;
+      for (let jj = n; jj < limit; jj++) {
         recurringData[jj] = r;
-        total_chances = jj;
+        if (jj == limit - 1) {
+          n += r.chances;
+        }
+        total_chances = n;
       }
     });
 
-    for (let i = 0; i < keys.length; i++) {
-      const must = [];
-      if (is_new) {
-        must.push({
-          term: {
-            user_types: userBoostSettings.NewUser.type,
-          },
-        });
-      }
+    const must = [];
+    if (is_new) {
+      must.push({
+        term: {
+          user_types: userBoostSettings.NewUser.type,
+        },
+      });
+    }
 
-      const must_not = [];
-      if (excludeList.length) {
-        must_not.push({
-          terms: {
-            number_id: excludeList,
-          },
-        });
-      }
-      const esResult = await this.elasticsearchService.search({
-        size: total_items,
-        index: ElasticSearchEnumValues.special_user_scores_idx,
-        _source: ['number_id', 'category'],
-        query: {
-          function_score: {
-            query: {
-              bool: {
-                must: [
-                  {
-                    term: {
-                      category: keys[i],
-                    },
+    const must_not = [];
+    if (excludeList.length) {
+      must_not.push({
+        terms: {
+          number_id: excludeList,
+        },
+      });
+    }
+
+    const body = {
+      size: total_items,
+      _source: ['number_id', '_id'],
+      index: ElasticSearchEnumValues.special_user_scores_idx,
+      min_score: esGlobalMinScore,
+      query: {
+        function_score: {
+          query: {
+            bool: {
+              must: [
+                {
+                  terms: {
+                    category: keys,
                   },
-                  {
-                    bool: {
-                      should: [
-                        {
-                          exists: {
-                            field: 'on_app_id',
-                          },
+                },
+                {
+                  bool: {
+                    should: [
+                      {
+                        exists: {
+                          field: 'on_app_id',
                         },
-                        {
-                          terms: {
-                            number_id: contact_ids,
-                          },
+                      },
+                      {
+                        terms: {
+                          number_id: contact_ids,
                         },
-                      ],
-                      minimum_should_match: 1,
-                    },
+                      },
+                    ],
+                    minimum_should_match: 1,
                   },
-                  ...must,
-                ],
-                must_not: must_not,
-              },
+                },
+                ...must,
+              ],
+              must_not: must_not,
             },
-            functions: [
-              {
-                script_score: {
-                  script: {
-                    lang: 'painless',
-                    source: `
-                      Map recurringData = params.recurringData;
-                      Map lowPotentialUsersMap = params.lowPotentialUsersMap;
-                      long total_score = params.total_score;
-                      long leastTime = Long.MAX_VALUE;
-                      double reactivatePercentage = 0;
-      
-                      long difference = doc['total_chances_limit'].value - doc['total_picked'].value;
-      
-                      if (difference > total_score) {
-                          leastTime = doc['product_chance_interval'].value;
-                          reactivatePercentage = 0.9;
-                      } else {
-                          leastTime = recurringData[doc['total_picked'].value].interval;
-                          reactivatePercentage = recurringData[doc['total_picked'].value].interval_reactivation_percentage_start;
-                      }
-      
-                      long distance = new Date().getTime() - doc['last_picked_time'].value;
-                      double numeratorExponent = -((Math.log(6.813) / (reactivatePercentage * leastTime)) * distance);
-                      double denominatorExponent = -(Math.log(100) / 2.4);
-      
-                      double numerator = 1 - Math.exp(numeratorExponent);
-                      double denominator = 1 - Math.exp(denominatorExponent);
-      
-                      double power = 1 - (numerator / denominator);
-      
-                      if (power > 1) power = 1;
-                      if (power <= 0) power = 0.1;
-      
-                      boolean isLowPotentialUser = lowPotentialUsersMap.containsKey(doc['number_id'].value);
-      
-                      double customScore = doc['score'].value * Math.pow(10, power) * (isLowPotentialUser ? 0.01 : 1);
-      
-                      return customScore;
-                    `,
-                    params: {
-                      recurringData: recurringData,
-                      total_score: total_chances,
-                      lowPotentialUsersMap: lowPotentialUsers.reduce(
-                        (acc, r) => {
-                          acc[r] = 1;
-                          return acc;
-                        },
-                        {},
-                      ),
-                    },
+          },
+          functions: [
+            {
+              script_score: {
+                script: {
+                  lang: 'painless',
+                  source: `
+                Map recurringData = params.recurringData;
+                Map lowPotentialUsersMap = params.lowPotentialUsersMap;
+                Map keysResult = params.keysResult;
+                long total_score = params.total_score;
+                long leastTime = Long.MAX_VALUE;
+                double reactivatePercentage = 0;
+                String userCategory = doc['category'].value;
+                double maxDecay = ${specialUserMaxDecay} ;
+
+                long difference = doc['total_chances_limit'].value - doc['total_picked'].value;
+
+                if (difference > total_score) {
+                    leastTime = doc['product_chance_interval'].value;
+                    reactivatePercentage = 0.9;
+                } else {
+                    def pickedValue = doc['total_picked'].value.toString();
+                    if (recurringData.containsKey(pickedValue)) {
+                        leastTime = (long) recurringData[pickedValue].interval;
+                        reactivatePercentage = ((double) recurringData[pickedValue].interval_reactivation_percentage_start/100);
+                    }
+                }
+
+                double distance;
+                if (doc['last_picked_time'].size() > 0) {
+                    long currentTime = System.currentTimeMillis();
+                    long lastPickedTime = doc['last_picked_time'].value.toInstant().toEpochMilli();
+                    distance = Math.max(1,leastTime - currentTime - lastPickedTime);
+                } else {
+                    distance = 0.1;
+                }
+                double numeratorExponent = -((Math.log(6.813) / (reactivatePercentage * leastTime)) * distance);
+
+                double denominatorExponent = -(Math.log(100) / 2.4);
+
+                double numerator = 1 - Math.exp(numeratorExponent);
+                double denominator = 1 - Math.exp(denominatorExponent);
+
+                double power = 1 - (numerator / denominator);
+
+                if (power > 1) power = 1;
+                if (power <= 0) power = 0.1;
+
+                boolean isLowPotentialUser = lowPotentialUsersMap.containsKey(doc['number_id'].value);
+                int lowPotentialUsersPower = 1;
+
+                if(isLowPotentialUser){
+                  lowPotentialUsersPower = lowPotentialUsersMap[doc['number_id'].value];
+                }
+
+                
+                double boost = 1;
+                if(keysResult.containsKey(userCategory)){
+                  boost = keysResult[userCategory];
+                }
+
+                if(isLowPotentialUser && Math.random() < ${specialLowScoreProbability}){
+                  boost = Math.max(1,Math.random() * boost * 0.75); // after 6 places before final grade level
+                }
+
+                    
+                double prob = doc['category'].value == params.excludedKey ? 0.95 : ${specialLowScoreProbability};
+                if((isLowPotentialUser && !doc['category'].value.contains(params.sub_cat_value) && Math.random() < prob) || lowPotentialUsersPower > 6) {
+                  boost = 0;
+                }
+
+                double customScore = difference * boost * Math.pow(10, power) * (isLowPotentialUser ? ${
+                  randomLowPotentialUserProbability ? `Math.random() * ` : ``
+                } Math.pow(maxDecay, lowPotentialUsersPower) : 1);
+
+                return customScore;
+                        `,
+                  params: {
+                    excludedKey: keys[keys.length - 1],
+                    sub_cat_value: sub_cat_value,
+                    recurringData: recurringData,
+                    total_score: total_chances,
+                    lowPotentialUsersMap: (() => {
+                      const dict = {};
+                      lowPotentialUsers.map((r) => {
+                        if (!dict[r]) {
+                          dict[r] = 1;
+                        } else {
+                          dict[r] += 1;
+                        }
+                      });
+
+                      return dict;
+                    })(),
+
+                    keysResult: keysResult,
                   },
                 },
               },
-            ],
-            score_mode: 'multiply',
-            boost_mode: 'multiply',
+            },
+          ],
+          boost_mode: 'replace',
+        },
+      },
+      sort: [
+        {
+          _score: {
+            order: 'desc',
           },
         },
-        sort: [
-          {
-            _score: {
-              order: 'desc',
-            },
-          },
-        ],
-      });
-      esResult.hits.hits.map((r) => {
-        if (r?._source['number_id'] != null) {
-          result.push({
-            number_id: r?._source['number_id'],
-            categoryKey: r?._source['category'],
-          });
-          total_items -= 1;
-        }
-      });
-      if (total_items == 0) {
-        break;
+      ],
+    };
+
+    // fs.writeFileSync('cafasfsasaf', JSON.stringify(body));
+
+    const esResult = await this.elasticsearchService.search(body);
+
+    esResult.hits.hits.map((r) => {
+      if (r?._source['number_id'] != null) {
+        result.push({
+          number_id: r?._source['number_id'],
+          categoryKey: r?._id,
+        });
+        total_items -= 1;
       }
-    }
+    });
 
     return result;
   }
@@ -2672,6 +3267,7 @@ VALUES
     inti_type: string,
     size = 4,
     exclude_list = [],
+    lowPotentialUsers = [],
   ): Promise<number[]> {
     let keys = [curr_grade];
     keys = [...keys, ...shuffle(measure[inti_type][curr_grade] || [])];
@@ -2686,38 +3282,73 @@ VALUES
       });
     }
 
-    const esResult = await this.elasticsearchService.search({
-      size: size,
-      _source: ['id'],
-      index: ElasticSearchEnumValues.user_idx,
-      query: {
-        bool: {
-          must: [
-            {
-              terms: {
-                grade: keys,
+    try {
+      const body = {
+        size: size,
+        _source: ['id'],
+        index: ElasticSearchEnumValues.user_idx,
+        query: {
+          script_score: {
+            query: {
+              bool: {
+                must: [
+                  {
+                    terms: {
+                      grade: keys,
+                    },
+                  },
+                  {
+                    term: {
+                      insti_id: insti_id,
+                    },
+                  },
+                ],
+                must_not: must_not,
               },
             },
-            {
-              term: {
-                insti_id: insti_id,
-              },
-            },
-          ],
-          must_not: must_not,
-        },
-      },
-      sort: [
-        {
-          _script: {
-            type: 'number',
             script: {
-              lang: 'painless',
               source: `
-              int gradeValue = params.grade_map.get(doc['grade'].value);
-              return gradeValue * Math.random() + gradeValue;
+              Map lowPotentialUsersMap = params.lowPotentialUsersMap;
+              double maxDecay = params.SchoolUsersWithNearestNeighboursDecay;
+
+              String userKey = doc['id'].value;
+              boolean isLowPotentialUser = lowPotentialUsersMap.containsKey(userKey);
+              double lowPotentialUserPower = 1;
+
+              if(isLowPotentialUser){
+                lowPotentialUserPower = ((Number) lowPotentialUsersMap.get(userKey)).doubleValue();
+              }
+
+              double decay = isLowPotentialUser ? Math.random() * Math.pow(maxDecay, lowPotentialUserPower) : 1;
+              double baseScore = maxDecay;
+
+
+              double gradeValue = ((Number) params.grade_map.get(doc['grade'].value)).doubleValue();
+
+              gradeValue = gradeValue * Math.random() + gradeValue;
+
+              if(isLowPotentialUser && Math.random() < params.SchoolUsersWithNearestNeighboursEleminatingBoostPowerProp){
+                gradeValue = 0;
+              }
+
+
+              // think of something else too
+              double weightedScore = baseScore + gradeValue > 1 ? Math.log(baseScore + gradeValue) : baseScore + gradeValue;
+
+              double finalScore = weightedScore * decay;
+
+
+              if(isLowPotentialUser == true && Math.random() < ${schoolUserRandomProp}){
+                finalScore = 0;
+              }
+
+              return finalScore;
             `,
               params: {
+                SchoolUsersWithNearestNeighboursDecay:
+                  SchoolUsersWithNearestNeighboursDecay,
+                SchoolUsersWithNearestNeighboursEleminatingBoostPowerProp:
+                  SchoolUsersWithNearestNeighboursEleminatingBoostPowerProp,
                 grade_map: (() => {
                   const dict = {};
                   keys.forEach((r, idx) => {
@@ -2725,15 +3356,33 @@ VALUES
                   });
                   return dict;
                 })(),
+                lowPotentialUsersMap: (() => {
+                  const dict = {};
+                  lowPotentialUsers.map((r) => {
+                    if (!dict[r]) {
+                      dict[r] = 1;
+                    } else {
+                      dict[r] += 1;
+                    }
+                  });
+
+                  return dict;
+                })(),
               },
             },
-            order: 'desc',
           },
         },
-      ],
-    });
+      };
+      const esResult = await this.elasticsearchService.search({
+        min_score: SchoolUsersWithNearestNeighboursMinScoreLowPotentialUser,
+        ...body,
+      });
+      let ids = esResult.hits.hits.map((r) => r._source['id'] as number);
 
-    return esResult.hits.hits.map((r) => r._source['id'] as number);
+      return ids;
+    } catch (e) {
+      throw e;
+    }
   }
 
   async getNumberIdsBasedOnUserIds(user_ids = []) {

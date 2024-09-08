@@ -6,7 +6,7 @@ export class CreateShareDatumDto {
   timestamp: string;
 
   //   @IsBoolean()
-  status: boolean;
+  status: string;
 
   raw: string;
 

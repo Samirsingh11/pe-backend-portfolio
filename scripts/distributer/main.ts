@@ -16,6 +16,9 @@ import * as fs from 'fs';
 const execAsync = promisify(exec);
 initializeConfig();
 
+const healthCheckTime = 2 * 60 * 1000;
+// const healthCheckTime = 30 * 1000;
+
 const requiredEnvVars = [
   'REDIS_YAP_IND_1_MASTER_HOST',
   'REDIS_YAP_IND_1_AUTH_TOKEN',
@@ -121,7 +124,7 @@ class App {
 
         if (
           new Date().getTime() - new Date(data['healthCheck']).getTime() <
-          2 * 60 * 1000
+          healthCheckTime
         ) {
           activeServersLists.push(serverSortedSetKey);
           activeServersBiases.push(serverBias ?? 1);
@@ -299,19 +302,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

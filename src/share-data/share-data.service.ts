@@ -17,7 +17,7 @@ export class ShareDataService {
     // as of now only processing invites
     const isInvite =
       page_id.includes('InviteScreen') || page_id.includes('AddFriendScreen');
-    if (isInvite) {
+    if (isInvite && status == 'ShareResultStatus.success') {
       await this.contactBookService.invite(self_user_id, resource_id);
     }
   }

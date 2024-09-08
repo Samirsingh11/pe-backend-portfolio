@@ -16,7 +16,12 @@ import { QuestionSubCategory } from './questions_sub_category.entity';
 @Index(
   'u2u_data_unq',
   ['user_1_id', 'to_pn_id', 'question_category_id', 'question_subcategory_id'],
-  { unique: true },
+  { unique: true, where: 'question_subcategory_id is not null' },
+)
+@Index(
+  'u2u_data_unq_question_subcategory_id_null',
+  ['user_1_id', 'to_pn_id', 'question_category_id'],
+  { unique: true, where: 'question_subcategory_id is  null' },
 )
 export class User2UserData {
   @PrimaryGeneratedColumn('increment')

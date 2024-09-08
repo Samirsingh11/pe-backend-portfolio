@@ -25,7 +25,7 @@ export class QuestionsController {
 
   @Get()
   getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.questionsService.getPolls(jwtDecoded);
+    return this.questionsService.getPollsNew(jwtDecoded);
   }
 
   @Post('share')

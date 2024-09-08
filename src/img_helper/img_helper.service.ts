@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { Storage } from '@google-cloud/storage';
 import { configService } from '../utils/config_service.util';
 
@@ -33,16 +33,20 @@ export class ImgHelperService {
   }
 
   async generatePreSignedPutUrlInvite(fileName: string, fileType: string) {
-    const URL_EXPIRATION_TIME = 60;
-    const data = await this.gcsStorage
-      .bucket(configService.getValue('GCS_MAIN_INVITE_BUCKET_NAME'))
-      .file(fileName)
-      .getSignedUrl({
-        version: 'v4',
-        action: 'write',
-        expires: Date.now() + URL_EXPIRATION_TIME * 1000,
-      });
+    try {
+      const URL_EXPIRATION_TIME = 60;
+      const data = await this.gcsStorage
+        .bucket(configService.getValue('GCS_MAIN_INVITE_BUCKET_NAME'))
+        .file(fileName)
+        .getSignedUrl({
+          version: 'v4',
+          action: 'write',
+          expires: Date.now() + URL_EXPIRATION_TIME * 1000,
+        });
 
-    return data[0];
+      return data[0];
+    } catch (e) {
+      throw new BadRequestException('try again later');
+    }
   }
 }

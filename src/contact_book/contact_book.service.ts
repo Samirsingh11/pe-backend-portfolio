@@ -87,7 +87,6 @@ export class ContactBookService {
     //   contact: JSON.stringify(createContactsInfoDto),
     // });
 
-    console.log({ createContactsInfoDto });
     await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.contacts_save_event>(
       `${Math.random()}_${jwtDecoded.user_id}`,
       { contacts: createContactsInfoDto, for_user_id: jwtDecoded.user_id },
@@ -704,14 +703,14 @@ with
       types.push(r);
     });
 
-    // if (types.length) {
-    //   result[types[types.length - 1]]['continuous'] = true;
-    // }
+    if (types.length) {
+      result[types[types.length - 1]]['continuous'] = true;
+    }
 
     return result;
   }
 
-  tokenToName(tokenData: { [id: number]: string }, token: number) {
+  tokenToName(tokenData: { [id: number]: string }, token: number | BigInt) {
     return token
       .toString()
       .split('0')
@@ -823,8 +822,9 @@ with
 
     const redisResult = await Promise.all(promises);
 
-    const finalResultDict: { [id: number]: { name: number; ci_id: number } } =
-      {};
+    const finalResultDict: {
+      [id: number]: { name: number | BigInt; ci_id: number };
+    } = {};
 
     let to_fetch_from_db = [];
     redisResult.map((r, idx) => {
@@ -851,10 +851,11 @@ with
         },
       });
       contacts.map((r) => {
+        const row = r.data.find(
+          (r) => r.order == 0 && r.type == ContactBookDataType.name,
+        );
         finalResultDict[r.phone_number_id] = {
-          name: r.data.find(
-            (r) => r.order == 0 && r.type == ContactBookDataType.name,
-          ).data,
+          name: row.data || BigInt(row.big_data),
           ci_id: r.id,
         };
       });
@@ -1106,7 +1107,7 @@ with
     const numberData = await this.contactBookRepo.query(
       `
       select
-        pn.id,pn.number
+        pn.id,pn.number,pn.country_code
       from
         phone_number pn
       where
@@ -1201,133 +1202,69 @@ with
         `,
         [user_id, num_id],
       );
-      if (result[0][0]?.phone_number_id) {
+      if (result[0][0]?.phone_number_id || true) {
         responseData = (
           await qq.query(
             `
-        WITH
-        updt AS (
-          UPDATE
-            user_master
-          SET
-            invite_count = COALESCE(invite_count, 0) + 1
-          WHERE
-            id = $1 RETURNING invite_count,
-            gender,
-            (
-              SELECT
-                pol.grade_status
-              FROM
-                phase_of_life pol
-              WHERE
-                pol.id = user_master.curr_pol_id
-            ) AS grade,
-             user_master.phone_number_id
-        ),
-        updt_pn AS (
-          UPDATE
-            phone_number
-          SET
-            invite_count = COALESCE(invite_count, 0) + 1
-          WHERE
-            id = $2 RETURNING id
-        ),
-        updt_pn_invite_data AS (
-          INSERT INTO
-            phone_invite_data (invite_from_data, institution_id, phone_number_id)
-          VALUES
-            (
-              jsonb_build_object(
-                (
-                  SELECT
-                    'grade' || grade
-                  FROM
-                    updt
-                ),
-                jsonb_build_object(
-                  (
-                    SELECT
-                      gender
-                    FROM
-                      updt
-                  ),
-                  COALESCE(
-                    (
-                      SELECT
-                        (
-                          phone_invite_data.invite_from_data -> (
-                            SELECT
-                              'grade' || grade
-                            FROM
-                              updt
-                          ) ->> (
-                            SELECT
-                              gender
-                            FROM
-                              updt
-                          )
-                        ) ::int
-                      FROM
-                        phone_invite_data
-                      WHERE
-                        institution_id = 1001
-                        AND phone_number_id = 2002
-                    ),
-                    0
-                  ) + 1
-                )
-              ),
-              1001,
-              2002
-            ) ON CONFLICT (institution_id, phone_number_id)
-          DO
-          UPDATE
-          SET
-            invite_from_data = jsonb_set(
-              jsonb_set(
-                phone_invite_data.invite_from_data,
-                '{' || (
-                  SELECT
-                    'grade' || grade
-                  FROM
-                    updt
-                ) || ',' || (
-                  SELECT
-                    gender
-                  FROM
-                    updt
-                ) || '}',
-                (
-                  (
-                    COALESCE(
-                      (
-                        phone_invite_data.invite_from_data -> (
-                          SELECT
-                            'grade' || grade
-                          FROM
-                            updt
-                        ) ->> (
-                          SELECT
-                            gender
-                          FROM
-                            updt
-                        )
-                      ) ::int,
-                      0
-                    ) + 1
-                  ) ::text ::jsonb
-                ),
-                true
-              )
-            )
+       WITH
+  updt AS (
+    UPDATE user_master
+    SET invite_count = COALESCE(invite_count, 0) + 1
+    WHERE id = $1
+    RETURNING 
+      invite_count,
+      gender,
+      (SELECT pol.grade_status
+       FROM phase_of_life pol
+       WHERE pol.id = user_master.curr_pol_id) AS grade,
+      (SELECT pol.institution_id
+       FROM phase_of_life pol
+       WHERE pol.id = user_master.curr_pol_id) AS institution_id,
+      user_master.phone_number_id
+  ),
+  updt_pn AS (
+    UPDATE phone_number
+    SET invite_count = COALESCE(invite_count, 0) + 1
+    WHERE id = $2
+    RETURNING id
+  ),
+  updt_pn_invite_data AS (
+    INSERT INTO phone_invite_data (invite_from_data, institution_id, phone_number_id)
+    VALUES (
+      jsonb_build_object(
+        (SELECT grade FROM updt),
+        jsonb_build_object(
+          (SELECT gender FROM updt),
+          COALESCE(
+            (SELECT (phone_invite_data.invite_from_data -> (select grade::text from updt) ->> (select gender from updt))::int
+             FROM phone_invite_data
+             WHERE institution_id = (select institution_id from updt)
+               AND phone_number_id = $2),
+            0
+          ) + 1
         )
-      SELECT
-        *
-      FROM
-        updt;
+      ),
+      (SELECT institution_id FROM updt),
+      $2
+    )
+    ON CONFLICT (institution_id, phone_number_id)
+    DO UPDATE SET
+      invite_from_data = jsonb_set(
+        phone_invite_data.invite_from_data,
+        ARRAY[(SELECT grade::text FROM updt), (SELECT gender::text FROM updt)],
+        to_jsonb(
+          (COALESCE(
+            (phone_invite_data.invite_from_data -> (select grade::text from updt) ->> (select gender from updt))::int,
+            0
+          ) + 1)::text
+        )
+      )
+  )
+SELECT *
+FROM updt;
 
           `,
-            [user_id],
+            [user_id, num_id],
           )
         )[0];
         await this.searchService.updateArray(
@@ -1340,7 +1277,7 @@ with
         );
         if (responseData) {
           await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
-            `u2u_event_${Math.random()}_${user_id}${num_id}`,
+            `power_event_${Math.random()}_${user_id}${num_id}`,
             {
               event_type: PowerUserEventTypes.invite_done,
               for_number_id: responseData.phone_number_id,

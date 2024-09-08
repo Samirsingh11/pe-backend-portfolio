@@ -19761,16 +19761,16 @@ export class QuestionsModule implements OnModuleInit {
       },
     ];
 
-    this.questionsService.upsertQuestions(
-      generalQuestions.map((r) => {
-        return {
-          categories: r.CATEGORY.trim().toLowerCase(),
-          emoji: r.EMOJI,
-          prompt: r.Question.trim(),
-          sub_categories: r.subCategory.trim(),
-        };
-      }),
-    );
+    // this.questionsService.upsertQuestions(
+    //   generalQuestions.map((r) => {
+    //     return {
+    //       categories: r.CATEGORY.trim().toLowerCase(),
+    //       emoji: r.EMOJI,
+    //       prompt: r.Question.trim(),
+    //       sub_categories: r.subCategory.trim(),
+    //     };
+    //   }),
+    // );
 
     // await this.questionsService.getOptions(27, true, 'flirt', 'abc');
   }

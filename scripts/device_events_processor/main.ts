@@ -14,6 +14,8 @@ import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
+// TODO: continious events group by for data processing
+
 initializeConfig();
 async function initializeConfig() {
   const envConfig = dotenv.parse(fs.readFileSync('.env'));
@@ -80,7 +82,7 @@ interface powerUserSingleInterfaceData {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -515,7 +517,6 @@ class App {
   }
 
   async refreshAllCategories() {
-    this.categories = {};
     if (
       this.lastCategoriesRefresh != null &&
       new Date().getTime() - new Date(this.lastCategoriesRefresh).getTime() <
@@ -523,6 +524,9 @@ class App {
     ) {
       return;
     }
+    this.categories = {};
+
+    this.lastCategoriesRefresh = new Date().toISOString();
 
     const data = await this.dataSource.query(`
         select * from question_category;
@@ -553,8 +557,6 @@ class App {
         const eventData: deviceEventsInterface = JSON.parse(
           await this.redisClient.get(singleDataKey),
         );
-        console.log({ singleDataKey });
-        console.log({ lastItem }, { eventData });
 
         // logic
         // ! only processing golden tiemzone
@@ -868,19 +870,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

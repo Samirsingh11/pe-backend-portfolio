@@ -83,16 +83,19 @@ export const ContactsDocument = {
   mappings: {
     properties: {
       number: {
-        type: 'keyword',
+        type: 'long',
       },
       from_user: {
-        type: 'keyword',
+        type: 'long',
       },
       on_app_id: {
-        type: 'keyword',
+        type: 'long',
       },
       invited_users: {
-        type: 'keyword',
+        type: 'long',
+      },
+      drips_count: {
+        type: 'integer',
       },
     },
   },

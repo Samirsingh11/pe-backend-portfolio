@@ -18,8 +18,11 @@ export class PhoneInviteData {
   @PrimaryGeneratedColumn('increment')
   id: number;
 
-  @Column({ type: 'jsonb', nullable: false, default: {} })
+  @Column({ type: 'jsonb', nullable: true, default: {} })
   invite_from_data: Record<string, any>;
+
+  @Column({ type: 'int4', nullable: true, default: null })
+  drips_count: number;
 
   @Column({ nullable: false })
   institution_id: number;

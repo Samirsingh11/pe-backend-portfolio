@@ -11,7 +11,10 @@ import {
   AuthInfoInterface,
   jwtResponseInterface,
 } from '../auth/interfaces/jwt_response_interface';
-import { CacheHelperService } from '../cache_helper/cache_helper.service';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+} from '../cache_helper/cache_helper.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { User } from './entities/user.entity';
 import { In, Raw, Repository } from 'typeorm';
@@ -28,6 +31,10 @@ import { SearchService } from '../search/search.service';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { calculateYOBFromAge } from '../utils/get_dob_from_age.util';
 import { ImagekitCustomTransformer } from '../utils/imagekitCustomTransformer.util';
+import {
+  numberIdToUserIdExpiry,
+  userIdToNumberIdExpiry,
+} from '../app.constants';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -604,7 +611,7 @@ where
           await qq.query(
             `
         with insert_pnr as (
-          INSERT INTO phone_number(number,not_valid,creation_datetime) VALUES ($1,false,now()) ON CONFLICT(number) DO UPDATE SET not_valid=false returning id as pnr_id
+          INSERT INTO phone_number(number,country_code,not_valid,creation_datetime) VALUES ($1,1,false,now()) ON CONFLICT(number,country_code) where country_code is not null DO UPDATE SET not_valid=false returning id as pnr_id
         ),
         insert_user as (
           INSERT INTO user_master(yob,phone_number_id,creation_datetime) VALUES ($2,(select * from insert_pnr),now()) RETURNING id as um_id
@@ -668,8 +675,6 @@ where
     };
 
     let tokens = await this.getTokens(payload, req, undefined, app_version);
-
-    // console.log({ user });
 
     return {
       access_token: tokens.access_token,
@@ -770,6 +775,17 @@ where
         );
 
         if (is_signup) {
+          await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.new_user_event>(
+            `new_user_${old_user_obj.id}`,
+            {
+              from_gender: gender,
+              from_grade: old_user_obj.curr_pol.grade_status,
+              from_pn_id: old_user_obj.phone_number.id,
+              from_user_id: old_user_obj.id,
+              institution_id: old_user_obj.curr_pol.institution.id,
+            },
+            eventDataListenerNameEnum.new_user_event,
+          );
           let signup_obj_es = {
             user_name: last_name ? first_name + ' ' + last_name : first_name,
             id: old_user_obj.id,
@@ -981,19 +997,27 @@ FROM
       if (!r) {
         toFetchFromDb.push(number_ids[idx]);
       } else {
-        toReturnMap[number_ids[idx]] = r;
+        toReturnMap[number_ids[idx]] = +r;
       }
     });
 
     if (toFetchFromDb?.length) {
       const dbResult = await this.userRepo.query(
         `
-
-      select um.id,um.phone_number_id from user_master um where um.phone_number_id In (${toFetchFromDb.map(
-        (r, idx) => `$${idx + 1}`,
-      )}) and um.is_deactivated is not null and um.is_banned is not null and um.has_not_seen_onboarding_screen is not true
+      select
+          um.id,
+          um.phone_number_id
+        from
+          user_master um
+        where
+          um.phone_number_id In (${toFetchFromDb.map(
+            (r, idx) => `$${idx + 1}`,
+          )})
+          and um.is_deactivated is not true
+          and um.is_banned is not true
+          and um.has_not_seen_onboarding_screen is not true
           `,
-        [toFetchFromDb],
+        toFetchFromDb,
       );
 
       promises = [];
@@ -1003,7 +1027,7 @@ FROM
           this.cacheHelperService.redisAdd(
             this.cacheHelperService.numberIdToUserId + data.phone_number_id,
             data.id,
-            30 * 60 * 1000,
+            userIdToNumberIdExpiry,
           ),
         );
 
@@ -1045,9 +1069,9 @@ FROM
 
       select um.id,um.phone_number_id from user_master um where um.id In (${toFetchFromDb.map(
         (r, idx) => `$${idx + 1}`,
-      )}) and um.is_deactivated is not null and um.is_banned is not null and um.has_not_seen_onboarding_screen is not true
+      )}) and um.is_deactivated is not true and um.is_banned is not true and um.has_not_seen_onboarding_screen is not true
           `,
-        [toFetchFromDb],
+        toFetchFromDb,
       );
 
       promises = [];
@@ -1057,7 +1081,7 @@ FROM
           this.cacheHelperService.redisAdd(
             this.cacheHelperService.userIdToNumberId + data.id,
             data.phone_number_id,
-            30 * 60 * 1000,
+            numberIdToUserIdExpiry,
           ),
         );
 

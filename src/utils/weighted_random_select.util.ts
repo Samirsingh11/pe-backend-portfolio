@@ -1,45 +1,85 @@
-export function weightedRandomSelect(
-  mainList: any[],
-  lowPriorityList: any[],
-  highPriorityList: any[],
-  exclude_list: any[],
-  count: number,
-  fromMainListProb = 0.8,
-) {
-  const result = [];
+import { mainListProbability } from '../app.constants';
 
-  lowPriorityList = removeL1ToL2(exclude_list, lowPriorityList);
-  highPriorityList = removeL1ToL2(
-    [...lowPriorityList, ...exclude_list],
+type Item = any;
+
+export function weightedRandomSelect(
+  mainList: Item[],
+  lowPriorityList: Item[],
+  highPriorityList: Item[],
+  excludeList: Item[],
+  count: number,
+  fromMainListProb = mainListProbability,
+  takeFromLowPriorityIfMainListExhausted = false,
+): Item[] {
+  if (!mainList.length) {
+    return [];
+  }
+  const result: Item[] = [];
+
+  let filteredLowPriorityList = removeItemsFromList(
+    excludeList,
+    lowPriorityList,
+  );
+
+  filteredLowPriorityList = subsetItemsOnly(mainList, lowPriorityList);
+
+  let filteredHighPriorityList = removeItemsFromList(
+    [...filteredLowPriorityList, ...excludeList],
     highPriorityList,
   );
-  mainList = removeL1ToL2(
-    [...highPriorityList, ...lowPriorityList, ...exclude_list],
+
+  filteredHighPriorityList = subsetItemsOnly(
+    mainList,
+    filteredHighPriorityList,
+  );
+
+  const filteredMainList = removeItemsFromList(
+    [...filteredHighPriorityList, ...filteredLowPriorityList, ...excludeList],
     mainList,
   );
 
   for (let i = 0; i < count; i++) {
-    const randomChoise = Math.random();
-    if (randomChoise < fromMainListProb && highPriorityList.length > 0) {
-      const index = Math.floor(Math.random() * highPriorityList.length);
-      result.push(highPriorityList.splice(index, 1)[0]);
-    } else if (randomChoise > fromMainListProb && lowPriorityList.length > 0) {
-      const index = Math.floor(Math.random() * lowPriorityList.length);
-      result.push(lowPriorityList.splice(index, 1)[0]);
-    } else if (mainList.length > 0) {
-      const index = Math.floor(Math.random() * mainList.length);
-      result.push(mainList.splice(index, 1)[0]);
-    }
+    const randomChoice = Math.random();
+    let selectedList: Item[];
+
     if (
-      mainList.length === 0 &&
-      lowPriorityList.length === 0 &&
-      highPriorityList.length === 0
-    )
-      break;
+      randomChoice < fromMainListProb &&
+      filteredHighPriorityList.length > 0
+    ) {
+      selectedList = filteredHighPriorityList;
+    } else if (
+      randomChoice >= fromMainListProb &&
+      filteredLowPriorityList.length > 0 &&
+      (takeFromLowPriorityIfMainListExhausted
+        ? filteredMainList.length === 0
+        : true)
+    ) {
+      selectedList = filteredLowPriorityList;
+    } else if (filteredMainList.length > 0) {
+      selectedList = filteredMainList;
+    } else {
+      selectedList = [];
+    }
+
+    const index = Math.floor(Math.random() * selectedList.length);
+    const selectedItem = selectedList.splice(index, 1)[0];
+    if (selectedItem !== undefined) {
+      result.push(selectedItem);
+    }
   }
+
   return result;
 }
 
-export function removeL1ToL2(l1: any[], l2: any[]) {
-  return l2.filter((e) => !l1.includes(e));
+function subsetItemsOnly<T>(rootList: any[], sourceList: any[]) {
+  const rootDict = {};
+  rootList.map((r) => {
+    rootDict[r] = 1;
+  });
+
+  return sourceList.filter((r) => rootDict[r]);
+}
+
+function removeItemsFromList<T>(itemsToRemove: T[], sourceList: T[]): T[] {
+  return sourceList.filter((item) => !itemsToRemove.includes(item));
 }

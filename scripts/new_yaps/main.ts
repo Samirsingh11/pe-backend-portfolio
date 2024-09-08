@@ -10,8 +10,8 @@ import { exec } from 'child_process';
 import { promisify } from 'util';
 import { join } from 'path';
 import { isEmail } from 'class-validator';
-import { newUserTime } from '../../src/questions/questions.service';
-import { User } from '../../src/user/entities/user.entity';
+export const newUserTime = 24 * 60 * 60 * 1000;
+// import { User } from '../../src/user/entities/user.entity';
 
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
@@ -23,6 +23,32 @@ async function initializeConfig() {
   for (const key in envConfig) {
     process.env[key] = envConfig[key];
   }
+}
+
+export enum GradeStatusEnum {
+  YEAR1 = 'year1',
+  YEAR2 = 'year2',
+  YEAR3 = 'year3',
+  YEAR4 = 'year4',
+  GRADE9 = 'grade9',
+  GRADE10 = 'grade10',
+  GRADE11 = 'grade11',
+  GRADE12 = 'grade12',
+  OTHERS = 'others',
+}
+
+export enum InstitutionTypeEnum {
+  college = 'college',
+  school = 'school',
+}
+interface tempUser {
+  id: number;
+  next_polls_in: string;
+  creation_datetime: string;
+  institution_id: number;
+  grade_status: GradeStatusEnum;
+  gender: GenderEnum;
+  type: InstitutionTypeEnum;
 }
 
 const execAsync = promisify(exec);
@@ -256,7 +282,7 @@ export enum OptionTypeEnum {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -685,7 +711,6 @@ class App {
   }
 
   async refreshAllCategories() {
-    this.categories = {};
     if (
       this.lastCategoriesRefresh != null &&
       new Date().getTime() - new Date(this.lastCategoriesRefresh).getTime() <
@@ -693,6 +718,8 @@ class App {
     ) {
       return;
     }
+    this.categories = {};
+    this.lastCategoriesRefresh = new Date().toISOString();
 
     const data = await this.dataSource.query(`
         select * from question_category;
@@ -867,7 +894,8 @@ class App {
 
     let prompt_to_id_dict = {};
 
-    const excludeList = [];
+    const excludeUserIds = [];
+    const excludeNumberIds = [];
 
     const userIdToNumberIdMap = {};
 
@@ -895,7 +923,8 @@ class App {
         question.sub_cat_val,
         contactNumberIds.map((r) => r.number),
         user,
-        excludeList,
+        excludeNumberIds,
+        excludeUserIds,
         prevSuggestedUsers,
         0,
         i,
@@ -924,13 +953,14 @@ class App {
       });
 
       if (optionIds.length) {
-        excludeList.push(...optionIds);
+        excludeNumberIds.push(...optionIds.map((r) => r.id));
         const data = await this.getNumberIdsOptionsData(
           optionIds.map((r) => r.id),
           user_id,
         );
         Object.keys(data.userIds).map((r) => {
           userIdToNumberIdMap[data.userIds[r]] = r;
+          excludeUserIds.push(data.userIds[+r]);
           options.push({
             id: null,
             referrer_id: data.userIds[r],
@@ -941,9 +971,9 @@ class App {
           });
         });
 
-        data.newNumbersIds.map((r) => {
+        Object.keys(data.newNumbersIds).map((r) => {
           options.push({
-            id: null,
+            id: +r,
             referrer_id: +r,
             type: OptionTypeEnum.contact,
             key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
@@ -987,26 +1017,6 @@ class App {
 
       let total_options = [];
       to_return.result.map((r) => total_options.push(...r.options));
-
-      // const { contact_ids, influencer_ids, user_ids } =
-      //   this.optionIdsToFetch(total_options);
-
-      // const { contact_data_dict, influencer_data_dict, user_data_dict } =
-      //   await this.fetchOptionsData(
-      //     user_ids,
-      //     contact_ids,
-      //     influencer_ids,
-      //     jwtDecoded.user_id,
-      //   );
-
-      // to_return.result.map((r) => {
-      //   r.options = this.optionsDataFormatter(
-      //     r.options,
-      //     contact_data_dict,
-      //     user_data_dict,
-      //     influencer_data_dict,
-      //   );
-      // });
 
       await this.dataSource.manager.transaction(async (qq) => {
         const specialUserEvents: OptionsPickedEventData[] = [];
@@ -1349,11 +1359,31 @@ class App {
   async getNumberIdsOptionsData(number_ids: number[], self_user_id: number) {
     const userIds = await this.getUserIdsFromNumberIds(number_ids);
 
-    let newNumbersIds = [];
+    let newNumbersIds = {};
+    const toFetchContactIdFor = [];
     number_ids.map((r) => {
       if (!userIds[r]) {
-        newNumbersIds.push(r);
+        toFetchContactIdFor.push(r);
       }
+    });
+
+    const contact_ids = await this.dataSource.query(
+      `
+      select
+      	cb.id,cb.phone_number_id
+      from
+        contact_book cb
+      where
+        cb.user_id = $1
+        and cb.phone_number_id IN (${toFetchContactIdFor.map(
+          (r, idx) => `$${idx + 2}`,
+        )})
+      `,
+      [self_user_id, ...toFetchContactIdFor],
+    );
+
+    contact_ids.map((r) => {
+      newNumbersIds[r.phone_number_id] = r.id;
     });
 
     return { newNumbersIds, userIds };
@@ -1415,9 +1445,10 @@ class App {
     question_type: string,
     question_sub_type: string,
     contact_number_ids: number[],
-    user?: User,
-    exclude_list = [],
-    low_potential_user = [],
+    user?: tempUser,
+    exclude_number_list = [],
+    exclude_user_ids = [],
+    low_potential_numbers = [],
     shuffle_count = 0,
     question_idx = 0,
   ): Promise<
@@ -1434,9 +1465,11 @@ class App {
     ]);
     const exclude = await this.getnumberIdtoUserId(blockedUsers);
 
+    exclude_user_ids.push(...blockedUsers);
+
     blockedUsers.map((r) => {
       if (exclude[r]) {
-        exclude_list.push(exclude[r]);
+        exclude_number_list.push(exclude[r]);
       }
     });
 
@@ -1461,10 +1494,11 @@ class App {
         getPersonalized
           ? this.getPersonalized(
               user_id,
+              question_type,
               question_sub_type,
               8,
-              exclude_list,
-              low_potential_user,
+              exclude_number_list,
+              low_potential_numbers,
               question_idx,
             )
           : [],
@@ -1475,8 +1509,8 @@ class App {
               question_sub_type,
               contact_number_ids,
               8,
-              exclude_list,
-              low_potential_user,
+              exclude_number_list,
+              low_potential_numbers,
               user,
             )
           : [],
@@ -1486,8 +1520,8 @@ class App {
               question_sub_type,
               contact_number_ids,
               user,
-              [],
-              low_potential_user,
+              exclude_number_list,
+              low_potential_numbers,
               8,
             )
           : [],
@@ -1497,8 +1531,9 @@ class App {
               question_sub_type,
               contact_number_ids,
               user,
-              [],
-              [],
+              exclude_number_list,
+              exclude_user_ids,
+              low_potential_numbers,
               8,
               is_new_user,
             )
@@ -1524,7 +1559,7 @@ class App {
 
     while (n <= 3 && iterations < 10) {
       iterations++;
-      if (globalData[n++] && !userDict[globalData[n]]) {
+      if (globalData[n] && !userDict[globalData[n]]) {
         options.push({
           id: globalData[n],
           key_category: null,
@@ -1533,7 +1568,7 @@ class App {
         userDict[globalData[n]] = 1;
       }
       if (
-        specialPeople[n++]?.number_id &&
+        specialPeople[n]?.number_id &&
         !userDict[specialPeople[n]?.number_id]
       ) {
         options.push({
@@ -1543,7 +1578,7 @@ class App {
         });
         userDict[specialPeople[n]?.number_id] = 1;
       }
-      if (personalizedData[n++] && !userDict[personalizedData[n]]) {
+      if (personalizedData[n] && !userDict[personalizedData[n]]) {
         options.push({
           id: personalizedData[n],
           key_category: null,
@@ -1552,53 +1587,69 @@ class App {
         userDict[personalizedData[n]] = 1;
       }
 
-      if (randomOrNewData[n++] && !userDict[randomOrNewData[n]]) {
+      if (randomOrNewData[n] && !userDict[randomOrNewData[n].number_id]) {
         options.push({
-          id: randomOrNewData[n],
-          key_category: null,
+          id: randomOrNewData[n].number_id,
+          key_category: randomOrNewData[n]?.categoryKey,
           selected_from_category_type: selectedFromCategoryEnum.newOrRandom,
         });
-        userDict[randomOrNewData[n]] = 1;
+        userDict[randomOrNewData[n].number_id] = 1;
       }
+      ++n;
     }
+
+    options = shuffle(options);
 
     return options;
   }
 
   async getPersonalized(
     user_id: number,
+    question_type: string,
     question_subtype: string,
     options: number,
     exclude_list: number[],
-    lowPotentialUsers: number[],
+    lowPotentialNumbers: number[],
     question_idx = 0,
   ) {
-    const key = user_id + question_subtype;
-    const total_items = await this.redisClient.zcard(key);
+    let key = user_id + question_subtype;
+    let total_items = await this.redisClient.zcard(key);
 
     const fromButtomHalf = question_idx % 2 == 0 ? false : true;
-    const start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
-    const end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
+    let start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
+    let end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
     // TODO: also from other suggested types ?? why
     // * DONE: close friend suggestionMimic
 
-    const allNumberIds = await this.redisClient.zrange(key, start, end);
+    let allNumberIds = await this.redisClient.zrange(key, start, end);
+
+    if (allNumberIds.length < 4 || fromButtomHalf || Math.random() > 0.5) {
+      key = user_id + question_type;
+      total_items = await this.redisClient.zcard(key);
+      start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
+      end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
+      end = end == 0 ? -1 : end;
+      const categoriesIds = await this.redisClient.zrange(key, start, end);
+      allNumberIds = [...allNumberIds, ...categoriesIds];
+    }
 
     return weightedRandomSelect(
       allNumberIds,
-      lowPotentialUsers,
+      lowPotentialNumbers,
       [],
       exclude_list,
       options,
-    ).splice(0, 4);
+    )
+      .splice(0, 4)
+      .map((r) => +r);
   }
 
-  createDistanceKey(user: User, question_subtype: string) {
+  createDistanceKey(user: tempUser, question_subtype: string) {
     const keys = [];
     const defKey = [
-      user.curr_pol.institution.id,
+      user.institution_id,
       question_subtype,
-      user.curr_pol.grade_status,
+      user.grade_status,
       user.gender,
     ].join('_');
 
@@ -1610,17 +1661,15 @@ class App {
     ['gender', 'grade'].map((r) => {
       if (r == 'gender') {
         genders.map((r) => {
-          const fKey = [user.curr_pol.institution.id, question_subtype];
+          const fKey = [user.institution_id, question_subtype];
           if (r != user.gender) {
-            fKey.push(user.curr_pol.grade_status, r);
+            fKey.push(user.grade_status, r);
             keys.push(fKey.join('_'));
           }
         });
       } else {
-        measure[user.curr_pol.institution.type]?.[
-          user.curr_pol?.grade_status
-        ].map((r) => {
-          const fKey = [user.curr_pol.institution.id, question_subtype, r];
+        measure[user.type]?.[user.grade_status].map((r) => {
+          const fKey = [user.institution_id, question_subtype, r];
 
           keys.push([...fKey, user.gender].join('_'));
           genders.map((gen) => {
@@ -1642,8 +1691,8 @@ class App {
     contact_ids: number[],
     total_options = 4,
     excludeList: number[],
-    lowPotentialUsers: number[],
-    user?: any,
+    lowPotentialNumbers: number[],
+    user?: tempUser,
   ): Promise<number[]> {
     // crush and flirt global?
     const crushAndFlirtGlobal = await this.redisClient.get('cfGlobal');
@@ -1660,7 +1709,7 @@ class App {
       contact_ids,
       total_options,
       excludeList,
-      lowPotentialUsers,
+      lowPotentialNumbers,
     );
 
     return esResult;
@@ -1670,9 +1719,9 @@ class App {
     user_id: number,
     question_subtype: string,
     contact_ids: number[],
-    user?: any,
+    user?: tempUser,
     excludeList = [],
-    lowPotentialUsers = [],
+    lowPotentialNumbers = [],
     total_itms = 4,
   ): Promise<{ number_id: number; categoryKey: string }[]> {
     user ??= await this.findSelfUser(user_id);
@@ -1685,7 +1734,7 @@ class App {
       total_itms,
       undefined,
       excludeList,
-      lowPotentialUsers,
+      lowPotentialNumbers,
     );
 
     return esResult;
@@ -1695,9 +1744,10 @@ class App {
     user_id: number,
     question_subtype: string,
     contact_number_ids: number[],
-    user?: any,
-    excludeList = [],
-    lowPotentialUsers = [],
+    user?: tempUser,
+    excludeNumberList = [],
+    excludeUserList = [],
+    lowPotentialNumbers = [],
     total_items = 4,
     is_new_user = false,
     question_idx = 0,
@@ -1717,13 +1767,20 @@ class App {
         contact_number_ids,
         total_items,
         true,
-        excludeList,
-        lowPotentialUsers,
+        excludeNumberList,
+        lowPotentialNumbers,
       );
 
       return esResult;
     } else {
-      const result = await this.CreateRandom(user_id, user, 4);
+      const result = await this.CreateRandom(
+        user_id,
+        user,
+        4,
+        excludeUserList,
+        excludeNumberList,
+        lowPotentialNumbers,
+      );
 
       return result.map((r) => {
         return {
@@ -1736,13 +1793,15 @@ class App {
 
   private async CreateRandom(
     user_id: number,
-    user: any,
+    user: tempUser,
     total_len = 4,
     exclude_user_ids = [],
+    exclude_number_ids = [],
+    lowPotentialNumbers = [],
   ) {
     let user_ids = [];
     let numbers_ids = [];
-    let influencer_ids = [];
+    // low potential users no use
     const randomFriends = await this.getDirectRelations(
       user_id,
       [RelationsStatusEnum.approved],
@@ -1759,10 +1818,13 @@ class App {
     if (total_len) {
       //TODO: +2 grade if no contacts then +4
       //  same school upto distance
+      // low potential users no use
       const esResult = await this.getSchoolUsersWithNearestNeighbours(
-        user.curr_pol.institution.id,
-        user.curr_pol.grade_status,
-        user.curr_pol.institution.type,
+        user.institution_id,
+        user.grade_status,
+        user.type,
+        undefined,
+        exclude_user_ids,
       );
 
       esResult.map((r) => {
@@ -1772,7 +1834,14 @@ class App {
     }
 
     if (total_len) {
-      const esResult = await this.getRandomContactsUserEs(user_id, 'onApp', 4);
+      // low potential users no use
+      const esResult = await this.getRandomContactsUser(
+        user_id,
+        'onApp',
+        4,
+        exclude_number_ids,
+        lowPotentialNumbers,
+      );
 
       esResult.map((r) => {
         user_ids.push(r.on_app_id);
@@ -1795,13 +1864,15 @@ class App {
     numbers_ids = localNumbers;
 
     if (total_len) {
-      const esResult = await this.getRandomContactsUserEs(
-        user_id,
-        'notOnApp',
-        4,
+      const esResult = await this.getDistanceBasedTopContacts(
+        user,
+        8,
+        exclude_number_ids,
+        exclude_user_ids,
+        lowPotentialNumbers,
       );
       esResult.map((r) => {
-        numbers_ids.push(r.number);
+        numbers_ids.push(r.number_id);
         total_len -= 1;
       });
     }
@@ -1810,7 +1881,6 @@ class App {
 
     return numbers_ids;
   }
-
   async getnumberIdtoUserId(user_ids: number[]) {
     let promises = [];
 
@@ -1838,7 +1908,7 @@ class App {
 
       select um.id,um.phone_number_id from user_master um where um.id In (${toFetchFromDb.map(
         (r, idx) => `$${idx + 1}`,
-      )}) and um.is_deactivated is not null and um.is_banned is not null and um.has_not_seen_onboarding_screen is not true
+      )}) and um.is_deactivated is not true and um.is_banned is not true and um.has_not_seen_onboarding_screen is not true
           `,
         [toFetchFromDb],
       );
@@ -1958,8 +2028,6 @@ class App {
     }
 
     if (Object.keys(query).length) {
-      const fs = require('fs');
-      fs.writeFileSync('abccc', JSON.stringify(query));
       const result = await this.esClient.search({
         index: ElasticSearchEnumValues.ci_idx,
         _source: ['number', 'on_app_id'],
@@ -1986,7 +2054,7 @@ class App {
     total_items = 4,
     is_new = false,
     excludeList = [],
-    lowPotentialUsers = [],
+    lowPotentialNumbers = [],
   ): Promise<
     {
       number_id: number;
@@ -2082,7 +2150,7 @@ class App {
                     lang: 'painless',
                     source: `
                       Map recurringData = params.recurringData;
-                      Map lowPotentialUsersMap = params.lowPotentialUsersMap;
+                      Map lowPotentialNumbersMap = params.lowPotentialNumbersMap;
                       long total_score = params.total_score;
                       long leastTime = Long.MAX_VALUE;
                       double reactivatePercentage = 0;
@@ -2109,7 +2177,7 @@ class App {
                       if (power > 1) power = 1;
                       if (power <= 0) power = 0.1;
       
-                      boolean isLowPotentialUser = lowPotentialUsersMap.containsKey(doc['number_id'].value);
+                      boolean isLowPotentialUser = lowPotentialNumbersMap.containsKey(doc['number_id'].value);
       
                       double customScore = doc['score'].value * Math.pow(10, power) * (isLowPotentialUser ? 0.01 : 1);
       
@@ -2118,7 +2186,7 @@ class App {
                     params: {
                       recurringData: recurringData,
                       total_score: total_chances,
-                      lowPotentialUsersMap: lowPotentialUsers.reduce(
+                      lowPotentialNumbersMap: lowPotentialNumbers.reduce(
                         (acc, r) => {
                           acc[r] = 1;
                           return acc;
@@ -2249,8 +2317,21 @@ class App {
     user_id: number,
     users: 'both' | 'onApp' | 'notOnApp',
     limit = 20,
+    exclude_list = [],
+    lowPotentialUsers = [],
   ): Promise<{ number: number; on_app_id: number }[]> {
     let query = {};
+
+    const must_not = { must_not: [] };
+    if (exclude_list.length) {
+      must_not['must_not'] = [
+        {
+          terms: {
+            id: exclude_list,
+          },
+        },
+      ];
+    }
     if (users == 'both') {
       query = {
         query: {
@@ -2264,6 +2345,7 @@ class App {
                     },
                   },
                 ],
+                ...must_not,
               },
             },
             script: {
@@ -2292,6 +2374,7 @@ class App {
                 },
               },
             ],
+            ...must_not,
           },
         },
       };
@@ -2312,6 +2395,7 @@ class App {
                   field: 'on_app_id',
                 },
               },
+              ...must_not['must_not'],
             ],
           },
         },
@@ -2319,18 +2403,22 @@ class App {
     }
 
     if (Object.keys(query).length) {
-      const fs = require('fs');
-      fs.writeFileSync('abccc', JSON.stringify(query));
       const result = await this.esClient.search({
         index: ElasticSearchEnumValues.ci_idx,
         _source: ['number', 'on_app_id'],
         size: limit,
         body: query,
-        sort: {
-          _script: {
-            script: 'Math.random()',
+        sort: [
+          {
+            _script: {
+              type: 'number',
+              script: {
+                source: 'Math.random()',
+              },
+              order: 'asc',
+            },
           },
-        },
+        ],
       });
 
       return result.hits.hits.map(
@@ -2380,57 +2468,77 @@ where
     await this.redisClient.expire(key, 6 * 60 * 60);
   }
 
-  async findSelfUser(user_id: number) {
-    return await this.dataSource.manager.findOne(User, {
-      where: {
-        id: user_id,
-      },
-      relations: {
-        phone_number: true,
-        curr_pol: {
-          institution: true,
-        },
-      },
-      select: {
-        id: true,
-        first_name: true,
-        snap_id: true,
-        creation_datetime: true,
-        curr_pol: {
-          id: true,
-          grade_status: true,
-          institution: {
-            id: true,
-            type: true,
-            name: true,
-          },
-        },
-        deactivation_time: true,
-        yob: true,
-        dob_count: true,
-        first_name_change_count: true,
-        invite_count: true,
-        grade_change_count: true,
-        insti_change_count: true,
-        gender: true,
-        gender_change_count: true,
-        has_not_seen_onboarding_screen: true,
-        is_banned: true,
-        is_deactivated: true,
-        last_name: true,
-        last_name_change_count: true,
-        num_of_coins: true,
-        num_of_flames: true,
-        num_of_friends: true,
-        pending_payments: true,
-        next_polls_in: true,
-        phone_number: {
-          id: true,
-          number: true,
-        },
-        profile_pic: true,
-      },
-    });
+  async findSelfUser(user_id: number): Promise<tempUser> {
+    // return await this.dataSource.manager.findOne(User, {
+    //   where: {
+    //     id: user_id,
+    //   },
+    //   relations: {
+    //     phone_number: true,
+    //     curr_pol: {
+    //       institution: true,
+    //     },
+    //   },
+    //   select: {
+    //     id: true,
+    //     first_name: true,
+    //     snap_id: true,
+    //     creation_datetime: true,
+    //     curr_pol: {
+    //       id: true,
+    //       grade_status: true,
+    //       institution: {
+    //         id: true,
+    //         type: true,
+    //         name: true,
+    //       },
+    //     },
+    //     deactivation_time: true,
+    //     yob: true,
+    //     dob_count: true,
+    //     first_name_change_count: true,
+    //     invite_count: true,
+    //     grade_change_count: true,
+    //     insti_change_count: true,
+    //     gender: true,
+    //     gender_change_count: true,
+    //     has_not_seen_onboarding_screen: true,
+    //     is_banned: true,
+    //     is_deactivated: true,
+    //     last_name: true,
+    //     last_name_change_count: true,
+    //     num_of_coins: true,
+    //     num_of_flames: true,
+    //     num_of_friends: true,
+    //     pending_payments: true,
+    //     next_polls_in: true,
+    //     phone_number: {
+    //       id: true,
+    //       number: true,
+    //     },
+    //     profile_pic: true,
+    //   },
+    // });
+
+    let result: tempUser = (
+      await this.dataSource.query(`
+      select
+          um.id,
+          um.next_polls_in,
+          um.creation_datetime,
+          pol.institution_id,
+          pol.grade_status,
+          um.gender,
+          ii.type
+        from
+          user_master um
+          left join phase_of_life pol on pol.id = um.curr_pol_id
+          left join institution ii on ii.id = pol.institution_id
+        where
+          um.id = $1
+      `)
+    )[0];
+    return result;
   }
 
   async questionOptionsAdvance(
@@ -2438,7 +2546,7 @@ where
     contact_ids: number[],
     total_items = 4,
     exclude_list = [],
-    lowPotentialUsers = [],
+    lowPotentialNumbers = [],
   ): Promise<number[]> {
     const result = [];
     for (let i = 0; i < keys.length; i++) {
@@ -2485,7 +2593,7 @@ where
                 params: {
                   lowProbabilityMap: (() => {
                     const dict = {};
-                    lowPotentialUsers.forEach((item) => (dict[item] = 1));
+                    lowPotentialNumbers.forEach((item) => (dict[item] = 1));
                     return dict;
                   })(),
                 },
@@ -2508,6 +2616,203 @@ where
     }
 
     return result;
+  }
+
+  createGradeGenderDistanceObjs(user: {
+    grade_status: any;
+    gender: any;
+    insti_type: any;
+  }) {
+    let result: { [key: string]: number } = {};
+
+    const allGrades = [
+      user.grade_status,
+      ...measure[user.insti_type]?.[user.grade_status],
+    ];
+    const allGradesDict = {};
+    allGrades.map((r) => {
+      allGradesDict[r] = 1;
+    });
+    if (user.insti_type == InstitutionTypeEnum.school) {
+      [
+        GradeStatusEnum.GRADE10,
+        GradeStatusEnum.GRADE11,
+        GradeStatusEnum.GRADE12,
+        GradeStatusEnum.GRADE9,
+      ].map((r) => {
+        if (!allGradesDict[r]) {
+          allGrades.push(r);
+        }
+      });
+    }
+
+    const genders = [user.gender];
+
+    if (user.gender == GenderEnum.male) {
+      genders.push(...[GenderEnum.female, GenderEnum.nonbinary]);
+    } else if (user.gender == GenderEnum.female) {
+      genders.push(...[GenderEnum.male, GenderEnum.nonbinary]);
+    } else {
+      genders.push(...[GenderEnum.male, GenderEnum.female]);
+    }
+
+    let totalScore = 150;
+
+    ['grade', 'gender'].map((root) => {
+      if (root == 'grade') {
+        genders.map((r) => {
+          result[`${user.grade_status}_${r}`] = totalScore;
+          totalScore -= 50;
+        });
+      } else {
+        allGrades.map((r) => {
+          genders.map((gen) => {
+            result[`${user.grade_status}_${gen}`] = totalScore;
+            totalScore -= 50;
+          });
+        });
+      }
+    });
+
+    return result;
+  }
+
+  async getDistanceBasedTopContacts(
+    user: tempUser,
+    limit = 20,
+    exclude_number_list = [],
+    exclude_user_list = [],
+    lowPotentialNumbers = [],
+  ) {
+    const instiUsers = await this.esClient.search({
+      index: ElasticSearchEnumValues.user_idx,
+      _source: ['id', 'gender', 'grade'],
+      query: {
+        term: {
+          insti_id: user.institution_id,
+        },
+      },
+    });
+
+    const distanceKeys = this.createGradeGenderDistanceObjs({
+      gender: user.gender,
+      grade_status: user.grade_status,
+      insti_type: user.type,
+    });
+
+    let scoreMultiplier: { user_id: number; score: number }[] = [];
+
+    instiUsers.hits.hits.map((r) => {
+      const userIdx: any = r._source;
+
+      scoreMultiplier.push({
+        user_id: userIdx.id,
+        score: distanceKeys[`${userIdx.grade}_${userIdx.gender}`] ?? 10,
+      });
+    });
+
+    // scoreMultiplier = scoreMultiplier.sort((a, b) => b.score - a.score);
+
+    const dataDict = {};
+    scoreMultiplier.map((r) => {
+      dataDict[r.user_id] = r.score;
+    });
+
+    let must_not = {
+      must_not: [],
+    };
+
+    must_not.must_not.push({
+      exists: {
+        field: 'on_app_id',
+      },
+    });
+    if (exclude_number_list.length) {
+      must_not['must_not'].push({
+        terms: {
+          number: exclude_number_list,
+        },
+      });
+    }
+    if (exclude_user_list.length) {
+      must_not['must_not'].push({
+        terms: {
+          on_app_id: exclude_user_list,
+        },
+      });
+    }
+
+    const result = await this.esClient.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      size: limit,
+      query: {
+        function_score: {
+          query: {
+            bool: {
+              ...must_not,
+              must: [
+                {
+                  term: {
+                    from_user: user.id,
+                  },
+                },
+              ],
+            },
+          },
+          // @ts-ignore
+          script_score: {
+            script: {
+              lang: 'painless',
+              source: `
+                def scores = params.scores;
+                def lowPotentialNumbers = params.lowPotentialNumbers
+                def total = 0;
+                for (def user : doc['from_user']) {
+                  def userStr = user.toString();
+                  if (scores.containsKey(userStr)) {
+                    total += scores[userStr];
+                  }
+                }
+
+              if(lowPotentialNumbers.containsKey(doc['number'])){
+                total *= 0.001
+              }
+
+                return total * 1000000 + doc['from_user'].length;
+              `,
+              params: {
+                scores: dataDict,
+                lowPotentialNumbers: (() => {
+                  const dict = {};
+
+                  lowPotentialNumbers.map((r) => {
+                    dict[r] = 1;
+                  });
+
+                  return dict;
+                })(),
+              },
+            },
+          },
+          boost_mode: 'replace',
+        },
+      },
+      sort: [
+        {
+          _score: {
+            order: 'desc',
+          },
+        },
+      ],
+      _source: ['number', 'on_app_id'],
+    });
+
+    return result.hits.hits.map((r) => {
+      return {
+        number_id: r._source['number'],
+        on_app_id: r._source['on_app_id'],
+      };
+    });
   }
 
   async getSchoolUsersWithNearestNeighbours(
@@ -3051,19 +3356,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

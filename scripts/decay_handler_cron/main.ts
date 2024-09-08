@@ -14,6 +14,10 @@ import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
+const decayCronInterval = 30 * 60 * 1000; // for dev only will shift to one hour
+const defaultU2uHoursTotalDecay = 12;
+const defaultGlobalHoursTotalDecay = 48;
+
 initializeConfig();
 async function initializeConfig() {
   const envConfig = dotenv.parse(fs.readFileSync('.env'));
@@ -55,7 +59,7 @@ export const measure: {
 export enum ElasticSearchEnumValues {
   user_idx = 'user_idx',
   relations_idx = 'relations_idx',
-  ci_idx = 'ci_idx',
+  ci_idx = 'ci_idx2',
   insti_idx = 'insti_index',
   activity_idx = 'activity_idx',
   notif_idx = 'notif_idx',
@@ -103,7 +107,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: false,
+  logging: true,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -170,7 +174,8 @@ class App {
   async pickedEvent() {
     let lastRunTime: Date = null;
     let toRun = true;
-    const interval = 2 * 60 * 60 * 1000;
+    const interval = decayCronInterval;
+    const intervalInHoursFormat = interval / (60 * 1000) / 60;
     while (toRun) {
       lastRunTime = new Date();
       await this.healthCheck();
@@ -187,14 +192,17 @@ class App {
       const bulkOperations = [];
 
       const u2uHoursTotalDecay =
-        +(await this.redisClient.get('u2u_hours_decay')) ?? 12;
+        +(await this.redisClient.get('u2u_hours_decay')) ||
+        defaultU2uHoursTotalDecay;
 
       const globalHoursTotalDecay =
-        +(await this.redisClient.get('globals_hours_decay')) ?? 48;
+        +(await this.redisClient.get('globals_hours_decay')) ||
+        defaultGlobalHoursTotalDecay;
 
-      const singleDecayU2u = 1 - 1 / (u2uHoursTotalDecay / (interval / 60));
+      const singleDecayU2u =
+        (100 - 100 / (u2uHoursTotalDecay / intervalInHoursFormat)) / 100;
       const singleDecayGlobal =
-        1 - 1 / (globalHoursTotalDecay / (interval / 60));
+        (100 - 100 / (globalHoursTotalDecay / intervalInHoursFormat)) / 100;
 
       // u2u decay
       const u2uData = await this.dataSource.query(`
@@ -207,13 +215,20 @@ class App {
             user2_user_data.user_1_id,
             user2_user_data.to_pn_id,
             user2_user_data.question_category_id,
-            user2_user_data.question_subcategory_id
+            user2_user_data.question_subcategory_id,
+            qc.val as cat_val,
+            qsc.val as sub_cat_val
           from
             user2_user_data
+            left join question_category qc on qc.id=  user2_user_data.question_category_id
+            left join question_sub_category qsc on qsc.id=user2_user_data.question_subcategory_id
           where
-            (user2_user_data.chances > 0
-            or user2_user_data.reactivation_chance > 0) 
-            and user2_user_data.inactive is null
+            (
+              user2_user_data.chances > 0
+              or (user2_user_data.chances = 0 and user2_user_data.reactivation_chance > 1 and user2_user_data.reactivation_chance < 4)
+            )
+            and (user2_user_data.inactive is null  OR (user2_user_data.inactive is not null AND user2_user_data.reactivation_chance = 4))
+
         `);
 
       // user_1_id
@@ -225,17 +240,16 @@ class App {
       // reactivation_chance
 
       u2uData.map((r) => {
-        const newScore = Math.max(0, singleDecayU2u * r.score);
+        const newScore = r.score * 0.85;
         if (r.reactivation_chance <= 3) {
           u2uParamsStr.push(
             `($${++u2un}, $${++u2un}, $${++u2un},$${++u2un},$${++u2un},$${++u2un},$${++u2un})`,
           );
-          if (!u2uSSData[r.user_1_id + r.question_subcategory_id]) {
-            u2uSSData[r.user_1_id + r.question_subcategory_id] = [];
+          const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
+          if (!u2uSSData[key]) {
+            u2uSSData[key] = [];
           }
-          u2uSSData[r.user_1_id + r.question_subcategory_id].push(
-            ...[newScore, r.to_pn_id],
-          );
+          u2uSSData[key].push(...[newScore, r.to_pn_id]);
           u2uParams.push(
             ...[
               r.user_1_id,
@@ -243,17 +257,18 @@ class App {
               r.question_category_id,
               r.question_subcategory_id,
               newScore,
-              0,
-              0,
+              r.chances > 0 ? r.chances - 1 : 0,
+              r.reactivation_chance == 4
+                ? r.reactivation_chance - 1
+                : r.reactivation_chance,
             ],
           );
         } else {
-          if (!u2uDeleteKeys[r.user_1_id + r.question_subcategory_id]) {
-            u2uDeleteKeys[r.user_1_id + r.question_subcategory_id] = [];
+          const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
+          if (!u2uDeleteKeys[key]) {
+            u2uDeleteKeys[key] = [];
           }
-          u2uDeleteKeys[r.user_1_id + r.question_subcategory_id].push(
-            r.to_pn_id,
-          );
+          u2uDeleteKeys[key].push(r.to_pn_id);
         }
       });
 
@@ -265,6 +280,7 @@ class App {
           upc.score,
           upc.count,
           upc.for_pn_id,
+          um.id as user_master_id,
           upc.from_grade,
           upc.from_gender,
           upc.chances,
@@ -278,10 +294,12 @@ class App {
           inner join question_sub_category qsc on qsc.id = upc.sub_category_id
           left join user_master um on um.id = upc.for_pn_id
           left join phase_of_life pol on pol.id = um.curr_pol_id
-          inner join institution ii on ii.id=pol.institution_id
+          left join institution ii on ii.id=pol.institution_id
         where
-          (upc.chances > 0 OR upc.reactivation_chance > 0)
-          and upc.inactive is null
+  (        upc.chances > 0
+              or (upc.chances = 0 and upc.reactivation_chance > 1 and upc.reactivation_chance < 4)
+              and (upc.inactive is null  OR (upc.inactive is not null AND upc.reactivation_chance = 4))) and upc.choses is not true
+	
         `);
 
       // for_pn_id
@@ -294,8 +312,9 @@ class App {
       let keys;
 
       globalData.map((r) => {
-        const newScore = Math.max(0, singleDecayGlobal * r.score);
-        if (r.reactivation_chance <= 3) {
+        // decay by .33, 1 score will be decayed by 3 attempts
+        const newScore = r.score - 0.33;
+        if (r.reactivation_chance < 3) {
           globalParamsStr.push(
             `($${++globaln}, $${++globaln}, $${++globaln},$${++globaln},$${++globaln},$${++globaln},$${++globaln})`,
           );
@@ -309,36 +328,65 @@ class App {
             },
             r.sub_cat,
           );
-          bulkOperations.push({
-            upsert: {
-              doc: {
+          // bulkOperations.push({
+          //   upsert: {
+          //     doc: {
+          //       _index: ElasticSearchEnumValues.global_scores_idx,
+          //       id: r.for_pn_id + r.sub_cat,
+          //       number_id: r.for_pn_id,
+          //       category: keys[0],
+          //       score: newScore,
+          //       count: r.count,
+          //       on_app_id: r.user_master_id,
+          //     },
+          //     doc_as_upsert: true,
+          //   },
+          // });
+
+          bulkOperations.push(
+            {
+              update: {
                 _index: ElasticSearchEnumValues.global_scores_idx,
-                id: r.for_pn_id + keys[0],
+                _id: r.for_pn_id + r.sub_cat,
+              },
+            },
+            {
+              doc: {
+                id: r.for_pn_id + r.sub_cat,
                 number_id: r.for_pn_id,
-                category: keys[0],
                 score: newScore,
                 count: r.count,
+                on_app_id: r.user_master_id,
               },
-              doc_as_upsert: true,
+              upsert: {
+                id: r.for_pn_id + r.sub_cat,
+                number_id: r.for_pn_id,
+                category: null, // ! NOTE: category will not be correct for number who are not on app because institution id is null, instituion id is set on es for the user who has selected that phone number for that institution
+                score: newScore,
+                count: r.count,
+                on_app_id: r.user_master_id,
+              },
             },
-          });
+          );
 
           globalParams.push(
             ...[
-              r.user_1_id,
-              r.to_pn_id,
-              r.question_category_id,
-              r.question_subcategory_id,
+              r.for_pn_id,
+              r.main_category_id,
+              r.sub_category_id,
+              false,
               newScore,
-              0,
-              0,
+              r.chances > 0 ? r.chances - 1 : 0,
+              r.reactivation_chance == 4
+                ? r.reactivation_chance - 1
+                : r.reactivation_chance,
             ],
           );
         } else {
           bulkOperations.push({
             delete: {
               _index: ElasticSearchEnumValues.global_scores_idx,
-              _id: r.for_pn_id + keys[0],
+              _id: r.for_pn_id + r.sub_cat,
             },
           });
         }
@@ -346,7 +394,7 @@ class App {
 
       await this.dataSource.transaction(async (qq) => {
         // u2u
-        if (u2uParams.length)
+        if (u2uParams.length) {
           await qq.query(
             `
             INSERT INTO
@@ -365,17 +413,17 @@ class App {
                 to_pn_id,
                 question_category_id,
                 question_subcategory_id
-              )
+              ) where question_subcategory_id is not null
             DO
             UPDATE
             SET
               score = excluded.score,
               chances = excluded.chances,
-              reactivation_chance = excluded.reactivation_chance,
               update_datetime = now()
           `,
-            [u2uParams],
+            u2uParams,
           );
+        }
 
         // global query
 
@@ -385,7 +433,7 @@ class App {
             INSERT INTO
               user_preferred_categories(
                 for_pn_id,
-                main_category,
+                main_category_id,
                 sub_category_id,
                 choses,
                 score,
@@ -395,13 +443,12 @@ class App {
             VALUES
               ${globalParamsStr.join(
                 ',',
-              )} on conflict (for_pn_id, main_category, sub_category_id, choses)
+              )} on conflict (for_pn_id, main_category_id, sub_category_id, choses) where sub_category_id is not null
             DO
             UPDATE
             SET
               score = excluded.score,
               chances = excluded.chances,
-              reactivation_chance = excluded.reactivation_chance,
               update_datetime = now()
           `,
             globalParams,
@@ -438,7 +485,10 @@ class App {
 
       const secondsToWait =
         (interval - (new Date().getTime() - lastRunTime.getTime())) / 1000;
-      await randomRangeSleep(secondsToWait, secondsToWait - 10 * 60 * 1000);
+
+      // console.log({ secondsToWait });
+      // await randomRangeSleep(secondsToWait, secondsToWait - 10 * 60 * 1000);
+      await randomRangeSleep(secondsToWait, secondsToWait);
     }
   }
 
@@ -624,19 +674,26 @@ async function generateProject() {
     'tsconfig.json': `
 {
   "compilerOptions": {
-    "target": "ES2021",
-    "module": "ESNext",
-    "moduleResolution": "node",
-    "esModuleInterop": true,
-    "strict": true,
-    "outDir": "./dist",
-    "rootDir": ".",
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
     "emitDecoratorMetadata": true,
-    "experimentalDecorators": true
-  },
-  "include": ["./**/*"],
-  "exclude": ["node_modules"]
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "es2017",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false
+  }
 }
+
 `,
   };
 

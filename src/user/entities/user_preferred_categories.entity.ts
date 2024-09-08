@@ -17,8 +17,13 @@ import { GenderEnum } from '../enums/user.enum';
 @Entity()
 @Index(
   'user_preferred_categories_unq',
-  ['for_pn_id', 'main_category', 'sub_category_id', 'choses'],
-  { unique: true },
+  ['for_pn_id', 'main_category_id', 'sub_category_id', 'choses'],
+  { unique: true, where: 'sub_category_id is not null' },
+)
+@Index(
+  'user_preferred_categories_sub_cat_null_unq',
+  ['for_pn_id', 'main_category_id', 'choses'],
+  { unique: true, where: 'sub_category_id is null' },
 )
 export class UserPreferredCategories {
   @PrimaryGeneratedColumn('increment')
@@ -60,6 +65,8 @@ export class UserPreferredCategories {
     enumName: 'gender_enum',
   })
   from_gender: GenderEnum;
+
+  // institutions_list before getting on app
 
   @Column({ nullable: true, default: false })
   choses: boolean;
