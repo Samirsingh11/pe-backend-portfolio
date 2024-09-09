@@ -379,7 +379,8 @@ export class UserService {
       );
     }
 
-    self_user['from_waitlist'] = self_user.curr_pol.institution.waitlist_launch;
+    // waitlist fix
+    self_user['from_waitlist'] = false;
 
     // console.log(self_user.phone_number);
 
