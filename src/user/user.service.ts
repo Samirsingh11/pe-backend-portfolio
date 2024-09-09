@@ -328,6 +328,7 @@ export class UserService {
               id: true,
               type: true,
               name: true,
+              waitlist_launch: true,
             },
           },
           deactivation_time: true,
@@ -378,7 +379,7 @@ export class UserService {
       );
     }
 
-    self_user['from_waitlist'] = true;
+    self_user['from_waitlist'] = self_user.curr_pol.institution.waitlist_launch;
 
     // console.log(self_user.phone_number);
 
