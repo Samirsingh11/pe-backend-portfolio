@@ -795,8 +795,7 @@ class App {
               ON CONFLICT (institution_id, phone_number_id)
               DO UPDATE
                 SET
-                drips_count = drips_count + 1
-              );
+                drips_count = EXCLUDED.drips_count + 1
               `,
                 [selectedNumberId, optionsData[0].institution_id],
               );

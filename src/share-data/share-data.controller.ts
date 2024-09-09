@@ -18,13 +18,15 @@ export class ShareDataController {
   constructor(private readonly shareDataService: ShareDataService) {}
 
   @Post()
-  create(
+  async create(
     @Body() createShareDatumDto: CreateShareDatumDto,
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
   ) {
-    return this.shareDataService.create(
+    const data = await this.shareDataService.create(
       jwtDecoded.user_id,
       createShareDatumDto,
     );
+
+    return data;
   }
 }

@@ -79,6 +79,7 @@ export class ActivityService {
 
     const response: {
       total_results?: number;
+      count?: number;
       results?: [
         {
           id: number;
@@ -129,9 +130,11 @@ export class ActivityService {
         creation_datetime: r.creation_datetime,
         gender: r.gender,
         title: this.inboxTitleGenerator(r.gender, r.grade_status),
-        seen: false,
+        seen: !r.has_not_seen,
       });
     });
+
+    response.count = response.results.length;
 
     return response;
   }
@@ -166,6 +169,10 @@ export class ActivityService {
         new Date(qrData.last_activity_fetch_time).toISOString(),
         oneDayMilis,
       );
+    }
+
+    if (data) {
+      return new Date(data).getTime();
     }
 
     return data;
@@ -227,6 +234,7 @@ export class ActivityService {
     inboxFriendsPagination: InboxFriendsPagination,
   ) {
     const { pagination_key } = inboxFriendsPagination;
+    const { activity, inbox } = await this.hasData(user_id);
     const results: {
       total_results?: number;
       count: number;
@@ -249,7 +257,7 @@ export class ActivityService {
           creation_datetime?: Date;
         }?,
       ];
-    } = { total_results: totalInboxFriendsLen, results: [], count: 100 };
+    } = { total_results: totalInboxFriendsLen, results: [], count: activity };
 
     const feed = await this.searchService.activityFeed(
       user_id,
@@ -314,7 +322,7 @@ export class ActivityService {
       const notifData = await this.activityRepo.query(
         `
       select
-        fns.id,
+        fn.id,
         fns.text,
         fn.creation_datetime,
         um.id as um_id,
@@ -367,20 +375,41 @@ export class ActivityService {
               feedIdToDataDict[r.id].selected_u_last_name,
             ),
           ],
-          seen: true,
+          seen:
+            lastFeedFetchTime >
+            new Date(notifIdToDataDict[r.id].selection_time).getTime()
+              ? true
+              : false,
           sub_title: feedIdToDataDict[r.id].prompt,
           title: `{0} received`,
           type: 'activity',
           user_ids: [feedIdToDataDict[r.id].selected_u_id],
         });
       } else {
+        // console.log({
+        //   last_fetch: new Date(lastFeedFetchTime),
+        //   creat: notifIdToDataDict[r.id].creation_datetime,
+        // });
+        const lastClosingBraceIndex =
+          notifIdToDataDict[r.id].text.lastIndexOf('}');
+        const highlighted = notifIdToDataDict[r.id].text.slice(
+          0,
+          lastClosingBraceIndex + 1,
+        );
+        const normalText = notifIdToDataDict[r.id].text.slice(
+          lastClosingBraceIndex + 1,
+        );
         results.results.push({
           id: Math.floor(Math.random() * 10000) + r.id,
           creation_datetime: notifIdToDataDict[r.id].creation_datetime,
           hint_text: null,
           hint_text_gender: null,
           names: notifIdToDataDict[r.id].names,
-          seen: true,
+          seen:
+            lastFeedFetchTime >
+            new Date(notifIdToDataDict[r.id].creation_datetime).getTime()
+              ? true
+              : false,
           sub_title: null,
           title: notifIdToDataDict[r.id].text,
           type: 'notif',
@@ -392,7 +421,7 @@ export class ActivityService {
           },
           notif_title: [
             {
-              text: 'Alan received',
+              text: highlighted,
               color: '171717',
               opacity: 1,
               'font-size': '14',
@@ -400,14 +429,7 @@ export class ActivityService {
               height: 1.2,
             },
             {
-              text: '\nand 13 others ',
-              color: '717171',
-              'font-size': '14',
-              'font-weight': '400',
-              height: 1.2,
-            },
-            {
-              text: 'joined your school',
+              text: normalText,
               color: '717171',
               'font-size': '14',
               'font-weight': '400',
@@ -419,7 +441,7 @@ export class ActivityService {
     });
 
     if (!pagination_key) {
-      await this.setLastActivityFetchTime(user_id, new Date(feed[0]?.time));
+      await this.setLastActivityFetchTime(user_id, new Date());
     }
 
     return results;
@@ -793,5 +815,40 @@ export class ActivityService {
     });
 
     return result;
+  }
+
+  async hasData(user_id: number) {
+    const inbox = (
+      await this.activityRepo.query(
+        `
+        select
+          count(DISTINCT aa.id) as total_new_inbox
+        from
+          activity aa
+          left join user_master um on um.id = $1
+          left join contact_book cb on cb.phone_number_id = um.phone_number_id
+          inner join activities_options ao on (
+            ao.user_id = um.id
+            OR cb.id = ao.contact_id
+          )
+          and ao.selected
+          and ao.activity_id = aa.id
+        where
+          aa.has_not_seen is true
+      `,
+        [user_id],
+      )
+    )[0]?.total_new_inbox;
+
+    let activityLastFetchTime = await this.lastActivityTime(user_id);
+    const esResult =
+      await this.searchService.getNewActivityAndNotificationCount(
+        user_id,
+        new Date(activityLastFetchTime).getTime(),
+      );
+
+    console.log({ esResult });
+
+    return { inbox: +inbox, activity: +esResult };
   }
 }

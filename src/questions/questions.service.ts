@@ -52,6 +52,8 @@ import { weightedRandomSelect } from '../utils/weighted_random_select.util';
 import { GradeStatusEnum } from '../phase_of_life/enums/grade_status.enum';
 import { InstitutionTypeEnum } from '../institution/enums/institution_type.enum';
 import { gradualDecayPercentage } from '../utils/gradual_decay_percentage';
+import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
+import { oneDayMilis } from '../utils/expiry_time.util';
 
 const randomTypeDataTtl = 24 * 60 * 60 * 1000;
 
@@ -168,12 +170,12 @@ export class QuestionsService {
     if (!exists) {
       let result = await this.questionsRepo.query(
         `select
-  id
-from
-  activity aa
-where
-  aa.action is null
-  and aa.attempter_user_id = $1;`,
+          id
+        from
+          activity aa
+        where
+          aa.action is null
+          and aa.attempter_user_id = $1;`,
         [user_id],
       );
       if (result.length) {
@@ -198,54 +200,160 @@ where
       let result = (
         await qq.query(
           `
-         WITH
-          curr_ord AS (
-            SELECT
-          coalesce(shuffle_count, 0) as shuffle_count,
-          qq.genre as genre
-        FROM
-          activity aa
-          inner join question qq on qq.id = aa.question_id
-        WHERE
-          aa.id = $1
-          ),
-          dd AS (
-            UPDATE activities_options
-            SET selected = true
-            WHERE activities_options.activity_id = $1
-              AND activities_options.id = $2
-              AND $2 IS NOT NULL
-              AND activities_options.order IN (
-                SELECT generate_series(
-                  (SELECT series_value(shuffle_count) FROM curr_ord) * 4 - 3,
-                  (SELECT series_value(shuffle_count) FROM curr_ord) * 4
+              WITH
+        curr_ord AS (
+          SELECT
+            coalesce(shuffle_count, 0) as shuffle_count,
+            qq.genre as genre
+          FROM
+            activity aa
+            inner join question qq on qq.id = aa.question_id
+          WHERE
+            aa.id = $1
+        ),
+        dd AS (
+          UPDATE
+            activities_options
+          SET
+            selected = true
+          WHERE
+            activities_options.activity_id = $1
+            AND activities_options.id = $2
+            AND $2 IS NOT NULL
+            AND activities_options.order IN (
+              SELECT
+                generate_series(
+                  (
+                    SELECT
+                      series_value(shuffle_count)
+                    FROM
+                      curr_ord
+                  ) * 4 - 3,
+                  (
+                    SELECT
+                      series_value(shuffle_count)
+                    FROM
+                      curr_ord
+                  ) * 4
                 )
-              )
-            RETURNING activities_options.id
-          ),
-          pn_id as (
+            ) RETURNING activities_options.id
+        ),
+        pn_id as (
+          select
+            CASE
+              WHEN um.id is not null THEN um.phone_number_id
+              else cb.phone_number_id
+            end as number_id,
+            COALESCE(um.invite_hint_revealed_count,0) as invite_hint_revealed_count,
+            um2.phone_number_id as self_user_pn_id,
+            um2.invite_count,
+            um2.gender,
+            um.id as other_user_id,
+            fh.fcm_token,
+            ii.name as insti_name
+          from
+            activities_options ao
+            left join contact_book cb on cb.id = ao.contact_id
+            left join user_master um on um.id = ao.user_id
+            left join fcm_handler fh on fh.user_id = um.id
+            left join user_master um2 on um2.id = $4
+            left join phase_of_life pol on pol.id = um2.curr_pol_id
+            left join institution ii on ii.id = pol.institution_id
+          where
+            ao.id = $2
+        ),
+        updt_um as (
+          UPDATE
+            user_master
+          set
+            invite_hint_revealed_count = COALESCE(user_master.invite_hint_revealed_count,0) + 1
+          where
+            user_master.phone_number_id = (
+              select
+                number_id
+              from
+                pn_id
+            )
+            and COALESCE(user_master.invite_hint_revealed_count,0) < 3
+        )
+      UPDATE
+        activity
+      SET
+        selection_time = NOW(),
+        invite_revealed = CASE
+          WHEN (
             select
-              CASE
-                WHEN um.id is not null THEN um.phone_number_id
-                else cb.phone_number_id
-              end as number_id,
-              um2.phone_number_id as self_user_pn_id,
-              um.id as other_user_id,
-              fh.fcm_token
+              invite_hint_revealed_count < 3
             from
-              activities_options ao
-              left join contact_book cb on cb.id = ao.contact_id
-              left join user_master um on um.id = ao.user_id
-              left join fcm_handler fh on fh.user_id=um.id
-              left join user_master um2 on um2.id = $4
-            where
-              ao.id = $2
-          )
-        UPDATE activity
-        SET selection_time = NOW(),
-            action = $3
-        WHERE activity.id = $1
-        RETURNING (SELECT * FROM dd) AS activities_options_id, (select number_id from pn_id) as other_user_pn_id,(select fcm_token from pn_id) as other_user_fcm_token,(select self_user_pn_id from pn_id) as self_user_pn_id,(select other_user_id from pn_id) as other_user_id, (select genre from curr_ord) as q_type,selection_time,question_id;
+              pn_id
+            limit
+              1
+          ) IS TRUE THEN TRUE
+          else null
+        END,
+        hint_revealed = CASE
+          WHEN (
+            select
+              invite_hint_revealed_count < 3
+            from
+              pn_id
+            limit
+              1
+          ) IS TRUE THEN TRUE
+          else null
+        END,
+        action = $3
+      WHERE
+        activity.id = $1 RETURNING (
+          SELECT
+            *
+          FROM
+            dd
+        ) AS activities_options_id,
+        (
+          select
+            number_id
+          from
+            pn_id
+        ) as other_user_pn_id,
+        (
+          select
+            fcm_token
+          from
+            pn_id
+        ) as other_user_fcm_token,
+        (
+          select
+            self_user_pn_id
+          from
+            pn_id
+        ) as self_user_pn_id,
+        (
+          select
+            other_user_id
+          from
+            pn_id
+        ) as other_user_id,
+        (
+          select
+            genre
+          from
+            curr_ord
+        ) as q_type,
+        selection_time,
+        question_id,
+        (
+          select
+            insti_name
+          from
+            pn_id
+        ) as self_user_insti_name,
+        (
+          select
+            gender
+          from
+            pn_id
+        ) as self_user_gender;
 
         `,
           [
@@ -322,26 +430,28 @@ where
         new Date().getTime(),
       );
 
-      const notif =
-        SelectedNotifTitle[
-          Math.floor(Math.random() * SelectedNotifTitle.length)
-        ];
-      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
-        `notif_${Math.random()}_${result.other_user_pn_id}`,
-        {
-          body: notif.body,
-          title: notif.title,
-          bypass_last_notification_send_duration: true,
-          notification_type: 'yap_selected',
-          notification_data: JSON.stringify({
-            type: 'inbox_selected',
-          }),
-          retries: 10,
-          sendDuringGoldenTime: undefined,
-          user_id: result.other_user_id,
-        },
-        eventDataListenerNameEnum.notification_event,
-      );
+      if (result.other_user_id) {
+        const yapNotif = notificationDataHandler.gotSelectedNotif(
+          result.self_user_gender,
+          result.self_user_insti_name,
+        );
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+          `notif_${Math.random()}_${result.other_user_pn_id}`,
+          {
+            body: yapNotif.body,
+            title: yapNotif.title,
+            bypass_last_notification_send_duration: true,
+            notification_type: 'yap_selected',
+            notification_data: JSON.stringify({
+              type: 'yap_selected',
+            }),
+            retries: 10,
+            sendDuringGoldenTime: undefined,
+            user_id: result.other_user_id,
+          },
+          eventDataListenerNameEnum.notification_event,
+        );
+      }
     });
 
     return { coins: coins, next_poll_in: new Date(nextPollIn).getTime() };
@@ -931,6 +1041,7 @@ where
     user_id: number,
     is_new_user: boolean,
   ) {
+    await this.checkActivityKeyExists(user_id);
     const valid = await this.cacheHelperService.sisMember(
       this.cacheHelperService.pendingQuestionsList + user_id,
       activity_id,
@@ -1187,7 +1298,8 @@ where
       response.options.push(...influencers_list);
     }
 
-    response.options = response.options.slice(0, 4);
+    // response.options = response.options.slice(0, 4);
+    response.options = shuffle(response.options.slice(0, 4));
 
     const {
       contact_ids: new_contact_ids,
@@ -1496,7 +1608,7 @@ where
         options.push(...influencers_list);
       }
 
-      options = options.slice(0, 4);
+      options = shuffle(options.slice(0, 4));
 
       const {
         contact_ids: new_contact_ids,
@@ -2165,7 +2277,7 @@ where
         options.push(...influencers_list);
       }
 
-      options = options.slice(0, 4);
+      options = shuffle(options.slice(0, 4));
 
       const {
         contact_ids: new_contact_ids,
@@ -2393,6 +2505,315 @@ where
     return to_return;
   }
 
+  async sendYapDirectly(
+    from_user_id: number,
+    to_user_id: number,
+    question_id: number,
+    manager?: EntityManager,
+    sendNotifToFromUser = false,
+  ) {
+    const toUserData = await this.userService.findSelfUser(to_user_id);
+    const fromUserData = await this.userService.findSelfUser(from_user_id);
+
+    const repo = manager ?? this.questionsRepo;
+
+    const data = (
+      await repo.query(
+        `
+      select
+        qq.*,
+        qc.val as cat_val,
+        qsc.val as sub_cat_val
+      from
+        question qq
+        left join question_category qc on qc.id=qq.question_category_id
+        left join question_sub_category qsc on qsc.id=qq.question_subcategory_id
+        
+        where qq.id = $1
+      `,
+        [question_id],
+      )
+    )[0];
+
+    const isNewUser = fromUserData.creation_datetime
+      ? new Date().getTime() -
+          new Date(fromUserData.creation_datetime).getTime() <
+        oneDayMilis * 2
+      : false;
+
+    const contactNumberIds = await this.searchService.getRandomContactsUser(
+      from_user_id,
+      'notOnApp',
+      1000,
+    );
+
+    let optionIds = await this.getTopFourOptions(
+      from_user_id,
+      isNewUser,
+      data.cat_val,
+      data.sub_cat_val,
+      contactNumberIds.map((r) => r.number),
+      toUserData,
+      [],
+      [],
+      [],
+      0,
+      0,
+    );
+
+    optionIds = [
+      {
+        id: toUserData.phone_number.id,
+        key_category: null,
+        selected_from_category_type: null,
+      },
+      ...optionIds,
+    ].slice(0, 4);
+
+    optionIds = shuffle(optionIds);
+
+    const optionsIdsNumberIdToDataMap: {
+      [key: number]: {
+        id: number;
+        selected_from_category_type: selectedFromCategoryEnum;
+        key_category: string;
+      };
+    } = {};
+    optionIds.map((r) => {
+      optionsIdsNumberIdToDataMap[r.id] = r;
+    });
+
+    let options: {
+      id?: number;
+      referrer_id: number;
+      type: OptionTypeEnum;
+      key_category?: string;
+      selected_from_category_type?: string;
+    }[] = [];
+
+    if (optionIds.length) {
+      const data = await this.getNumberIdsOptionsData(
+        optionIds.map((r) => r.id),
+        from_user_id,
+      );
+      Object.keys(data.userIds).map((r) => {
+        options.push({
+          id: null,
+          referrer_id: data.userIds[r],
+          type: OptionTypeEnum.friend,
+          key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
+          selected_from_category_type:
+            optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+        });
+      });
+
+      Object.keys(data.newNumbersIds).map((r) => {
+        options.push({
+          id: data.newNumbersIds[r],
+          referrer_id: data.newNumbersIds[r],
+          type: OptionTypeEnum.contact,
+          key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
+          selected_from_category_type:
+            optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+        });
+      });
+    }
+
+    if (optionIds.length < 4 || options.length < 4) {
+      const influencers = await this.getInfluencerData([]);
+      let influencers_list = [];
+      Object.keys(influencers).map((r) =>
+        influencers_list.push(influencers[r]),
+      );
+      influencers_list = shuffle(influencers_list);
+      influencers_list = influencers_list.splice(0, 4);
+      options.push(...influencers_list);
+    }
+
+    options = shuffle(options.slice(0, 4));
+
+    const currTime = new Date().toISOString();
+
+    const params = [];
+    let paramn = 6;
+    const paramStr = [];
+
+    options.map((r, idx) => {
+      paramStr.push(`((select
+          id
+        from
+          insert_ac limit 1),$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn})`);
+
+      let user_id = null;
+      let contact_id = null;
+      let influencer_id = null;
+      switch (r.type) {
+        case OptionTypeEnum.friend:
+          user_id = r.referrer_id;
+          break;
+        case OptionTypeEnum.contact:
+          contact_id = r.referrer_id;
+          break;
+        case OptionTypeEnum.incontact:
+          user_id = r.referrer_id;
+          break;
+        case OptionTypeEnum.influencer:
+          influencer_id = r.referrer_id;
+          break;
+      }
+
+      params.push(
+        ...[
+          r.type,
+          idx + 1,
+          user_id,
+          contact_id,
+          to_user_id == user_id,
+          influencer_id,
+          r.key_category,
+          r.selected_from_category_type,
+        ],
+      );
+    });
+
+    const result = (
+      await repo.query(
+        `
+    WITH
+  insert_ac as (
+    INSERT INTO
+      activity(
+        action,
+        selection_time,
+        question_id,
+        attempter_user_id,
+        creation_datetime
+      )
+    VALUES
+      ($1, $2::timestamp, $3, $4, $2::timestamp) RETURNING id
+  ),
+  insert_opts as (
+    INSERT INTO
+      activities_options(
+        activity_id,
+        option_type,
+        "order",
+        user_id,
+        contact_id,
+        selected,
+        influencer_id,
+        key_category,
+        selected_from_type
+      )
+    VALUES
+      ${paramStr.join(',')})
+      select
+        self_um.id as self_user_id,
+        self_um.phone_number_id as self_user_pn_id,
+        self_um.gender as self_user_gender,
+        ii.name as self_user_insti_name,   
+     (
+        select
+          id
+        from
+          insert_ac
+      ) as activity_id,
+        other_um.id as other_user_id,
+        other_um.phone_number_id as other_user_pn_id,
+        other_um.first_name as other_user_first_name
+      from
+        user_master self_um
+        left join phase_of_life pol on pol.id=self_um.curr_pol_id
+        left join institution ii on ii.id=pol.institution_id
+        left join user_master other_um on other_um.id = $6
+      where
+        self_um.id = $5
+      `,
+        [
+          1,
+          currTime,
+          question_id,
+          from_user_id,
+          from_user_id,
+          to_user_id,
+          ...params,
+        ],
+      )
+    )[0];
+
+    if (result.other_user_pn_id) {
+      const document = {
+        id: result.activity_id,
+        selected_user_id: result.other_user_id,
+        selected_number_id: result.other_user_pn_id,
+        from_user_id: from_user_id,
+        from_number_id: result.self_user_pn_id,
+        type: result.q_type,
+        activity_id: result.activity_id,
+        question_id: question_id,
+        selected_time: new Date(currTime).getTime(),
+      };
+      await this.searchService.indexDocument(
+        document,
+        ElasticSearchEnumValues.activity_idx,
+      );
+    }
+    await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.options_selected_events>(
+      `selected_user_${Math.random()}_${from_user_id}`,
+      {
+        activity_id: result.activity_id,
+        self_user_id: from_user_id,
+        time: new Date().toISOString(),
+      },
+      eventDataListenerNameEnum.options_selected_events,
+      new Date().getTime(),
+    );
+    if (result.other_user_id) {
+      const yapNotif = notificationDataHandler.gotSelectedNotif(
+        result.self_user_gender,
+        result.self_user_insti_name,
+      );
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        `notif_${Math.random()}_${result.other_user_pn_id}`,
+        {
+          body: yapNotif.body,
+          title: yapNotif.title,
+          bypass_last_notification_send_duration: true,
+          notification_type: 'yap_selected',
+          notification_data: JSON.stringify({
+            type: 'yap_selected',
+          }),
+          retries: 10,
+          sendDuringGoldenTime: undefined,
+          user_id: result.other_user_id,
+        },
+        eventDataListenerNameEnum.notification_event,
+      );
+
+      if (sendNotifToFromUser) {
+        const fromUserNotif = notificationDataHandler.sendYapDirectly(
+          result.other_user_first_name,
+        );
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+          `notif_${Math.random()}_${result.other_user_pn_id}`,
+          {
+            body: fromUserNotif.body,
+            title: fromUserNotif.title,
+            bypass_last_notification_send_duration: false,
+            notification_type: 'shop',
+            notification_data: JSON.stringify({
+              type: 'shop',
+            }),
+            retries: 10,
+            sendDuringGoldenTime: undefined,
+            user_id: from_user_id,
+          },
+          eventDataListenerNameEnum.notification_event,
+        );
+      }
+    }
+  }
+
   async getProductQuestions(user_id: number) {
     const questions = await this.questionsRepo.query(
       `
@@ -2455,6 +2876,42 @@ where
     }[] = [...questions];
 
     return dataToReturn;
+  }
+
+  async getCoinsQuestons() {
+    const result: {
+      max_result?: number;
+      questions?: {
+        id: number;
+        prompt: string;
+        emoji?: string;
+        img_url?: string;
+      }[];
+    } = {
+      max_result: 50,
+      questions: [],
+    };
+    const data = await this.questionsRepo.query(`
+      select
+        *
+      from
+        question qq
+      order by
+        random()
+      limit
+        50
+      `);
+
+    data.map((r) => {
+      result.questions.push({
+        id: r.id,
+        prompt: r.prompt,
+        emoji: r.emoji,
+        img_url: AllEmojis[Math.floor(Math.random() * AllEmojis.length)],
+      });
+    });
+
+    return result;
   }
 
   // async getPolls(jwtDecoded: jwtResponseInterface) {

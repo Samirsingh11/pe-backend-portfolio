@@ -61,6 +61,6 @@ export class QuestionsController {
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() getQuestionsDto: GetQuestionsDto,
   ) {
-    // return this.questionsService.getProductQuestion(1);
+    return await this.questionsService.getCoinsQuestons();
   }
 }

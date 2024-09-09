@@ -23,7 +23,7 @@ export class UserDetailedData {
   user: User;
 
   @Column({ nullable: true, default: null })
-  last_active_time: boolean;
+  last_active_time: Date;
 
   @Column('text', { array: true, nullable: true })
   device_ids: string[];

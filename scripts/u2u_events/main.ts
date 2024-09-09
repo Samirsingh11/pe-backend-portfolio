@@ -686,7 +686,7 @@ class App {
               ],
             );
             paramsStr.push(
-              `($${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int)`,
+              `($${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::int,$${++paramn}::float,$${++paramn}::float)`,
             );
           });
 

@@ -23,7 +23,7 @@ import {
 import { ERROR_MESSAGE } from '../utils/error_message.util';
 import { UserService } from '../user/user.service';
 import { paginationHandler } from '../utils/pagination_handler.util';
-import { userTile } from '../user/interfaces/user.interface';
+import { UserTile } from '../user/interfaces/user.interface';
 import { initialsGenerator } from '../utils/initials_generator.util';
 
 @Injectable()
@@ -655,7 +655,7 @@ where
 
     const result: {
       total_length: number;
-      results: userTile[];
+      results: UserTile[];
     } = {
       results: [],
       total_length: blockedUserTotalLength,
@@ -698,6 +698,8 @@ where
           status: RelationsStatusEnum.has_blocked,
           is_crossable: false,
           initials: initialsGenerator(user.first_name, user.last_name),
+          is_tick: false,
+          subtitle: null,
         });
       }
     });

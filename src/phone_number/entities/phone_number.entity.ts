@@ -44,4 +44,11 @@ export class PhoneNumber {
 
   @CreateDateColumn()
   creation_datetime?: Date;
+
+  @Column({
+    type: 'int',
+    nullable: true,
+    default: () => 'gradient_numbers_generator_random()',
+  })
+  gradient_number?: number;
 }

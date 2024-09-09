@@ -1,4 +1,4 @@
-import { DataSource, DriverPackageNotInstalledError } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { Redis } from 'ioredis';
 import {
   Client as ElasticsearchClient,
@@ -563,7 +563,7 @@ class App {
         // ! pending page pattern agg
         // ! updt social apps every x diff
 
-        if (eventData.user_id) {
+        if (eventData && eventData.user_id) {
           await this.dataSource.query(
             `
             WITH

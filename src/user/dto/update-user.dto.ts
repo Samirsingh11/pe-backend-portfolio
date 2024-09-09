@@ -18,6 +18,10 @@ export class UpdateUserDto {
   @IsOptional()
   @IsString()
   profile_pic: string;
+
+  @IsOptional()
+  @IsString()
+  snap_id: string;
 }
 
 export class PhaseOfLifeDto {

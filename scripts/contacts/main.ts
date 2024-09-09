@@ -583,13 +583,9 @@ class App {
         );
 
         // console.log({ eventData });
-        if (!eventData) {
-          console.log({ singleDataKey });
-          console.log({ eventData });
-        }
 
         let result = false;
-        if (eventData.contacts) {
+        if (eventData && eventData.contacts) {
           result = await this.uploadContactHandler({
             contact: eventData.contacts,
             user_id: eventData.for_user_id,
@@ -980,7 +976,7 @@ with
 
       let es_data = [];
       qq_res.map((r) => {
-        es_data.push({ number: r.id, onAppId: r.um_id });
+        es_data.push({ number: r.id, real_number: r.number, onAppId: r.um_id });
       });
 
       return await this.bulkUpsertCreateContacts(
@@ -993,7 +989,7 @@ with
 
   async bulkUpsertCreateContacts(
     user_id: number,
-    contacts: { number: number; onAppId: number }[],
+    contacts: { number: number; onAppId: number; real_number: number }[],
     force = false,
   ) {
     const bulkOperations = [];
@@ -1023,6 +1019,8 @@ with
           on_app_id: contact.onAppId,
           invited_users: [],
           drips_count: 0,
+          is_ten_digit:
+            contact?.real_number.toString().length == 10 ? true : false,
         },
       });
     }

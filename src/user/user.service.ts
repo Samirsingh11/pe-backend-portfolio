@@ -35,6 +35,9 @@ import {
   numberIdToUserIdExpiry,
   userIdToNumberIdExpiry,
 } from '../app.constants';
+import { GenderEnum } from './enums/user.enum';
+import { PhaseOfLife } from '../phase_of_life/entities/phase_of_life.entity';
+import { findOtherUserInterface } from './interfaces/user.interface';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -115,6 +118,8 @@ export class UserService {
     self_user['num_of_flames'] = +self_user['num_of_flames'];
     self_user['num_of_friends'] = +self_user['num_of_friends'];
     self_user['pending_payments'] = +self_user['pending_payments'];
+    self_user['gradient_num'] =
+      self_user?.['phone_number']?.['gradient_number'] || 1;
     self_user['next_polls_in'] = self_user['next_polls_in']
       ? new Date(self_user['next_polls_in'])
       : null;
@@ -136,12 +141,29 @@ export class UserService {
     return user;
   }
 
+  userObjtoFindOtherUserInterface(user: User) {
+    if (!user) {
+      return null;
+    }
+    return {
+      first_name: user.first_name,
+      gradient_num: user.gradient_num,
+      id: user.id,
+      curr_pol: user.curr_pol,
+      gender: user.gender,
+      last_name: user.last_name,
+      num_of_flames: user.num_of_flames,
+      num_of_friends: user.num_of_friends,
+      profile_pic: user.profile_pic,
+    } as findOtherUserInterface;
+  }
+
   async findBulkOtherUsers(
     user_ids: number[],
     return_deactivated_or_banned_users = true,
     limited_object = false,
   ) {
-    let result: { [key: number]: Partial<User> } = {};
+    let result: { [key: number]: findOtherUserInterface } = {};
     if (!user_ids?.length) {
       return result;
     }
@@ -150,7 +172,8 @@ export class UserService {
     );
 
     for (let i = 0; i < users.length; i++) {
-      result[user_ids[i]] = await this.selfUserRedisHashFormatter(users[i]);
+      const user = await this.selfUserRedisHashFormatter(users[i]);
+      result[user_ids[i]] = this.userObjtoFindOtherUserInterface(user);
     }
 
     let ids_to_find = [];
@@ -211,13 +234,16 @@ export class UserService {
           phone_number: {
             id: true,
             number: true,
+            gradient_number: true,
           },
           profile_pic: true,
         },
       });
 
       for (let i = 0; i < user_objs.length; i++) {
-        result[user_objs[i].id] = user_objs[i];
+        result[user_objs[i].id] = this.userObjtoFindOtherUserInterface(
+          user_objs[i],
+        );
       }
     }
 
@@ -226,16 +252,7 @@ export class UserService {
     for (let i = 0; i < user_ids.length; i++) {
       let user = result[user_ids[i]];
       if (user) {
-        let friend_obj: Partial<User> = {
-          id: user.id,
-          first_name: user.first_name || 'Yap User',
-          last_name: user.last_name,
-          gender: user.gender,
-          profile_pic: ImagekitCustomTransformer(user.profile_pic, {}),
-          num_of_friends: user.num_of_friends,
-          num_of_flames: user.num_of_flames,
-          curr_pol: user.curr_pol,
-        };
+        let friend_obj = user;
 
         if (limited_object) {
           delete friend_obj['gender'];
@@ -267,15 +284,7 @@ export class UserService {
       throw new BadRequestException(ERROR_MESSAGE.account_not_found);
     }
 
-    let friend_obj: Partial<User> = {
-      id: user.id,
-      first_name: user.first_name,
-      last_name: user.last_name,
-      profile_pic: user.profile_pic,
-      num_of_friends: user.num_of_friends,
-      num_of_flames: user.num_of_flames,
-      curr_pol: user.curr_pol,
-    };
+    let friend_obj = user;
 
     if (friend_obj?.curr_pol?.id) {
       friend_obj.curr_pol.id = Math.floor(Math.random() * 10000);
@@ -343,10 +352,15 @@ export class UserService {
           phone_number: {
             id: true,
             number: true,
+            gradient_number: true,
           },
           profile_pic: true,
         },
       });
+
+      if (self_user?.phone_number?.gradient_number != null) {
+        self_user.gradient_num = self_user.phone_number.gradient_number;
+      }
 
       if (self_user.has_not_seen_onboarding_screen == null) {
         self_user.has_not_seen_onboarding_screen = false;
@@ -363,6 +377,8 @@ export class UserService {
         {},
       );
     }
+
+    self_user['from_waitlist'] = true;
 
     // console.log(self_user.phone_number);
 
@@ -418,9 +434,11 @@ export class UserService {
           return response.raw[0];
         });
 
-      //SET IN REDIS
-
       //TODO: CHECK HERE
+
+      if (!updatedUser) {
+        console.log({ updatedUser });
+      }
 
       const checkKey = await this.cacheHelperService.keyExists(
         this.cacheHelperService.user_auth_data + payload.user_id,
@@ -570,6 +588,13 @@ where
         [acc[0]?.id],
       );
 
+      await this.userRepo.query(
+        `
+        UPDATE phone_number set gradient_number=gradient_numbers_generator_random() where id=$1
+        `,
+        [number],
+      );
+
       await this.searchService.removeDocumentFromIndex(
         acc[0]?.id,
         ElasticSearchEnumValues.user_idx,
@@ -611,7 +636,7 @@ where
           await qq.query(
             `
         with insert_pnr as (
-          INSERT INTO phone_number(number,country_code,not_valid,creation_datetime) VALUES ($1,1,false,now()) ON CONFLICT(number,country_code) where country_code is not null DO UPDATE SET not_valid=false returning id as pnr_id
+          INSERT INTO phone_number(number,country_code,not_valid,creation_datetime) VALUES ($1,1,false,now()) ON CONFLICT(number,country_code) where country_code is not null DO UPDATE SET not_valid=false,gradient_number=gradient_numbers_generator_random() returning id as pnr_id
         ),
         insert_user as (
           INSERT INTO user_master(yob,phone_number_id,creation_datetime) VALUES ($2,(select * from insert_pnr),now()) RETURNING id as um_id
@@ -698,7 +723,7 @@ where
   async updateLocation() {}
 
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
-    let { first_name, gender, last_name, profile_pic } = updateUserDto;
+    let { first_name, gender, last_name, profile_pic, snap_id } = updateUserDto;
 
     let is_signup = false;
 
@@ -713,6 +738,10 @@ where
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('First name'));
       }
+    }
+
+    if (snap_id !== undefined && old_user_obj.snap_id != snap_id) {
+      upsert_obj['snap_id'] = snap_id;
     }
 
     if (last_name !== undefined && old_user_obj.last_name != last_name) {

@@ -13,6 +13,7 @@ import {
   NullNumberOrmHandler,
 } from '../../utils/orm_transformers.util';
 import { location } from '../../location/entities/location.entity';
+import { Exclude } from 'class-transformer';
 
 @Entity('user_master')
 export class User {
@@ -197,4 +198,13 @@ export class User {
   // create_datetime -> 8 bytes
   @CreateDateColumn()
   creation_datetime?: Date;
+
+  @Column({ nullable: true, default: null })
+  joining_notificaton_sent_on: Date;
+
+  @Column({ select: false })
+  gradient_num?: number;
+
+  @Column({ nullable: true, default: null })
+  invite_hint_revealed_count: number;
 }

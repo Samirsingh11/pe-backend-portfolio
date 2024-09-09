@@ -9,10 +9,12 @@ import { constants } from 'fs';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { join } from 'path';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, Param } from '@nestjs/common';
 import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
+
+const maxNotifRetries = 10;
 
 initializeConfig();
 async function initializeConfig() {
@@ -171,6 +173,7 @@ interface NotificationEventData {
   sendDuringGoldenTime: boolean;
   bypass_last_notification_send_duration: boolean;
   retries: number;
+  funcToExec?: (manager, redisClient, esClient) => {};
 }
 
 type EventDataMapping = {
@@ -223,6 +226,16 @@ class App {
     });
   }
 
+  parseWithFunction = (str: string): NotificationEventData => {
+    const parsedObj = JSON.parse(str);
+
+    if (parsedObj.funcToExec) {
+      parsedObj.funcToExec = eval(`(${parsedObj.funcToExec})`);
+    }
+
+    return parsedObj;
+  };
+
   async pickedEvent() {
     const admin = require('firebase-admin');
 
@@ -239,151 +252,175 @@ class App {
     while (toRun) {
       await this.healthCheck();
 
-      const lastItem = await this.redisClient.zrange(
-        this.appName,
-        0,
-        new Date().getTime() - 10,
-        'BYSCORE',
-        'WITHSCORES',
-      );
-
-      const key = lastItem[0];
-      const value = lastItem[0];
+      const lastItem = (
+        await this.redisClient.zrange(
+          this.appName,
+          0,
+          new Date().getTime() - 10,
+          'BYSCORE',
+          'WITHSCORES',
+        )
+      )[0];
 
       if (lastItem) {
         const singleDataKey = this.mainForRedis + lastItem + 'data';
-        const eventData: {
-          user_id: number;
-          title: string;
-          body: string;
-          notification_data: string;
-          notification_type: string;
-          sendDuringGoldenTime: boolean;
-          bypass_last_notification_send_duration: boolean;
-          retries: number;
-        } = JSON.parse(await this.redisClient.get(singleDataKey));
-
-        eventData.notification_type ??= 'general';
-
-        const notificationData = await this.getNotificationData(
-          eventData.user_id,
+        const eventData: NotificationEventData = this.parseWithFunction(
+          await this.redisClient.get(singleDataKey),
         );
 
-        let currentRateLimit = null;
-        let keyLimitsPrefix = 'normal';
+        console.log({ eventData });
 
-        if (notificationData.currently_active) {
-          currentRateLimit = activeRateLimit;
-          keyLimitsPrefix = 'active';
-        } else if (
-          notificationData.goldenTimeStampStart
-            ? new Date(notificationData.goldenTimeStampStart) > new Date()
-            : false
-        ) {
-          keyLimitsPrefix = 'golden';
-          currentRateLimit = goldenHourRateLimit;
-        } else {
-          currentRateLimit = normalNotificationRateLimit;
-        }
+        if (eventData) {
+          eventData.notification_type ??= 'general';
 
-        const notifRateLimitKey = `notification_${keyLimitsPrefix}_${eventData.user_id}_${eventData.notification_type}`;
-        const lastNotifSendData = await this.redisClient.get(notifRateLimitKey);
-        const valuesToAdd = await this.redisClient.ttl(notifRateLimitKey);
-
-        if (
-          !eventData.bypass_last_notification_send_duration &&
-          lastNotifSendData &&
-          valuesToAdd != -1
-        ) {
-          await this.retrySameEvent(
-            key,
-            valuesToAdd,
-            eventData,
-            singleDataKey,
-            key,
+          const notificationData = await this.getNotificationData(
+            eventData.user_id,
           );
-          continue;
-        }
+          console.log({ notificationData });
 
-        // if just turned off then wait for 60 seconds
-        // ! idea if turned off boost of 5 minutes
+          let currentRateLimit = null;
+          let keyLimitsPrefix = 'normal';
 
-        await this.redisClient.setex(notifRateLimitKey, currentRateLimit, 1);
-        if (notificationData) {
-          if (!notificationData.fcm_token) {
-            await this.retrySameEvent(
-              key,
-              15 * 60 * 1000,
-              eventData,
-              singleDataKey,
-              key,
-              false,
+          if (notificationData) {
+            if (notificationData.currently_active) {
+              currentRateLimit = activeRateLimit;
+              keyLimitsPrefix = 'active';
+            } else if (
+              notificationData.goldenTimeStampStart
+                ? new Date(notificationData.goldenTimeStampStart) > new Date()
+                : false
+            ) {
+              keyLimitsPrefix = 'golden';
+              currentRateLimit = goldenHourRateLimit;
+            } else {
+              currentRateLimit = normalNotificationRateLimit;
+            }
+
+            const notifRateLimitKey = `notification_${keyLimitsPrefix}_${eventData.user_id}_${eventData.notification_type}`;
+            const lastNotifSendData = await this.redisClient.get(
+              notifRateLimitKey,
             );
-            continue;
-          }
-          try {
-            const notif = await admin.messaging().sendMulticast({
-              tokens: [notificationData.fcm_token],
-              android: {
-                notification: {
-                  title: eventData.title,
-                  body: eventData.body,
-                },
-              },
-              apns: {
-                payload: {
-                  aps: {
-                    alert: {
-                      title: eventData.title,
-                      body: eventData.body,
-                    },
-                    sound: 'default',
-                  },
-                },
-              },
-              notification: {
-                title: eventData.title,
-                body: eventData.body,
-              },
-            });
-            if (notif.failureCount) {
+            const valuesToAdd = await this.redisClient.ttl(notifRateLimitKey);
+            console.log({ valuesToAdd }, { lastNotifSendData });
+
+            if (
+              !eventData.bypass_last_notification_send_duration &&
+              lastNotifSendData &&
+              valuesToAdd != -1
+            ) {
+              console.log('bypassing');
               await this.retrySameEvent(
-                key,
+                lastItem,
+                valuesToAdd * 1000,
+                eventData,
+                singleDataKey,
+                lastItem,
+              );
+              continue;
+            }
+
+            // if just turned off then wait for 60 seconds
+            // ! idea if turned off boost of 5 minutes
+
+            await this.redisClient.setex(
+              notifRateLimitKey,
+              currentRateLimit / 1000,
+              1,
+            );
+
+            if (!notificationData.fcm_token) {
+              await this.retrySameEvent(
+                lastItem,
                 30 * 60 * 1000,
                 eventData,
                 singleDataKey,
-                key,
+                lastItem,
                 true,
               );
               continue;
             }
-          } catch (e) {
+            try {
+              let toContinue = false;
+              console.log({ func: eventData.funcToExec });
+              await this.dataSource.manager.transaction(async (qq) => {
+                console.log('excuting');
+                // if (eventData.funcToExec != null) {
+                //   console.log('excuting');
+                //   try {
+                //     await eventData.funcToExec(qq, redisClient, esClient);
+                //   } catch (e) {
+                //     console.log(e);
+                //   }
+                // }
+
+                const notif = await admin.messaging().send({
+                  token: notificationData.fcm_token,
+                  android: {
+                    notification: {
+                      title: eventData.title,
+                      body: eventData.body,
+                    },
+                  },
+                  apns: {
+                    payload: {
+                      aps: {
+                        alert: {
+                          title: eventData.title,
+                          body: eventData.body,
+                        },
+                        sound: 'default',
+                      },
+                    },
+                  },
+                  notification: {
+                    title: eventData.title,
+                    body: eventData.body,
+                  },
+                });
+
+                if (notif.failureCount) {
+                  await this.retrySameEvent(
+                    lastItem,
+                    30 * 60 * 1000,
+                    eventData,
+                    singleDataKey,
+                    lastItem,
+                    true,
+                  );
+                  toContinue = true;
+                }
+              });
+              if (toContinue) {
+                continue;
+              }
+            } catch (e) {
+              await this.retrySameEvent(
+                lastItem,
+                30 * 60 * 1000,
+                eventData,
+                singleDataKey,
+                lastItem,
+                true,
+              );
+              continue;
+            }
+          } else {
             await this.retrySameEvent(
-              key,
-              30 * 60 * 1000,
+              lastItem,
+              60 * 60 * 1000,
               eventData,
               singleDataKey,
-              key,
+              lastItem,
               true,
             );
             continue;
           }
-        } else {
-          await this.retrySameEvent(
-            key,
-            60 * 60 * 1000,
-            eventData,
-            singleDataKey,
-            key,
-            true,
-          );
-          continue;
         }
 
-        await this.redisClient.zrem(this.appName, key);
+        await this.redisClient.zrem(this.appName, lastItem);
         await this.redisClient.del(singleDataKey);
       } else {
-        await randomRangeSleep(2, 1);
+        await randomRangeSleep(5, 1);
       }
     }
   }
@@ -405,7 +442,7 @@ class App {
     set_key: string,
     increase_retries = false,
   ) {
-    if (eventData.retries > 3) {
+    if (eventData.retries > maxNotifRetries) {
       // delete key
       await this.redisClient.zrem(this.appName, set_key);
       await this.redisClient.del(single_data_key);
@@ -413,10 +450,10 @@ class App {
     }
 
     const data = [new Date().getTime() + timeToAdd, key];
-    if (increase_retries)
-      await this.redisClient.hset(single_data_key, {
-        retries: eventData.retries + 1,
-      });
+    if (increase_retries) {
+      eventData.retries += 1;
+      await this.redisClient.set(single_data_key, JSON.stringify(eventData));
+    }
     await this.redisClient.zadd(this.appName, ...data);
   }
 
@@ -437,7 +474,7 @@ class App {
       checkNextGoldenTime: string;
     } | null = cachedData as any;
 
-    if (!jsonData) {
+    if (!jsonData || !Object.keys(cachedData).length) {
       const data = (
         await this.dataSource.query(
           `
@@ -490,13 +527,15 @@ class App {
           : new Date(new Date().getTime() + 30 * 1000).toISOString(),
       };
 
-      await this.redisClient.hset(
-        currentGoldenTimeDataKey,
-        jsonData,
-        async () => {
-          await this.redisClient.expire(currentGoldenTimeDataKey, cacheTime);
-        },
-      );
+      if (data.fcm_token) {
+        await this.redisClient.hset(
+          currentGoldenTimeDataKey,
+          jsonData,
+          async () => {
+            await this.redisClient.expire(currentGoldenTimeDataKey, cacheTime);
+          },
+        );
+      }
     }
     if (
       (jsonData.end_time && new Date(jsonData.end_time) > new Date()) ||

@@ -90,4 +90,7 @@ export class Activity {
   @ManyToOne(() => User, { nullable: true })
   @JoinColumn({ name: 'attempter_user_id' })
   attempter_user: User;
+
+  @Column({ nullable: true, default: null })
+  invite_revealed: boolean;
 }

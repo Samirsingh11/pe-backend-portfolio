@@ -49,6 +49,8 @@ import { KeyVaultService } from './utils/key_vault/key_vault.service';
 import { KeyVault } from './utils/key_vault/entities/key_vault.entity';
 import { KeyVaultModule } from './utils/key_vault/key_vault.module';
 import { KeyVaultController } from './utils/key_vault/key_vault.controller';
+import { SlackHelperModule } from './slack_helper/slack_helper.module';
+import { ConstantsModule } from './constants/constants.module';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
@@ -130,6 +132,10 @@ console.log(
     ReportModule,
 
     LinksDataModule,
+
+    SlackHelperModule,
+
+    ConstantsModule,
   ],
   controllers: [AppController, KeyVaultController],
   providers: [

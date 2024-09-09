@@ -45,7 +45,18 @@ export interface NotificationEventData {
   sendDuringGoldenTime: boolean;
   bypass_last_notification_send_duration: boolean;
   retries: number;
+  funcToExec?: (manager, redisClient, esClient) => {};
 }
+
+const stringifyWithFunction = (obj: any): string => {
+  const plainObj = { ...obj };
+
+  if (typeof plainObj.funcToExec === 'function') {
+    plainObj.funcToExec = plainObj.funcToExec.toString() as any;
+  }
+
+  return JSON.stringify(plainObj);
+};
 export interface OptionsPickedEventData {
   from_number_id: number;
   number_id: string;
@@ -502,16 +513,18 @@ export class CacheHelperService implements OnModuleInit {
     event_name: K,
     score = new Date().getTime(),
   ) {
-    if (event_name != 'device_local_events') {
-      // console.log({ event_name });
-    }
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
       !Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
-    await this.cacheManager.set(singleDataKey, JSON.stringify(event_data_obj));
+    if (event_name != 'device_local_events') {
+    }
+    await this.cacheManager.set(
+      singleDataKey,
+      stringifyWithFunction(event_data_obj),
+    );
     await this.cacheManager.zadd(event_name, ...members);
   }
 

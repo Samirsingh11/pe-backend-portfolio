@@ -21,12 +21,17 @@ import {
   eventDataListenerNameEnum,
   PowerUserEventTypes,
 } from '../cache_helper/cache_helper.service';
+import { QuestionsService } from '../questions/questions.service';
+import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 
 @Injectable()
 export class UserProductRelationsService {
   constructor(
     @InjectRepository(UserProductRelation)
     private readonly userProductRelationRepo: Repository<UserProductRelation>,
+
+    @Inject(forwardRef(() => QuestionsService))
+    private readonly questionService: QuestionsService,
 
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
@@ -72,6 +77,45 @@ export class UserProductRelationsService {
       `,
       [transactionPlanId],
     );
+
+    if (transactionPlanId == 6) {
+      queryManager.query(
+        `  
+        UPDATE
+          user_master
+        set
+          next_polls_in = null
+        where
+          id = $1
+        `,
+        [user_id],
+      );
+      const notifData = notificationDataHandler.nextSetOfPollsUnlocked();
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        `notif_${Math.random()}_${user_id}`,
+        {
+          body: notifData.body,
+          title: notifData.title,
+          bypass_last_notification_send_duration: false,
+          notification_type: 'shop',
+          notification_data: JSON.stringify({
+            type: 'shop',
+          }),
+          retries: 10,
+          sendDuringGoldenTime: undefined,
+          user_id: user_id,
+        },
+        eventDataListenerNameEnum.notification_event,
+      );
+    } else if (transactionPlanId == 4) {
+      await this.questionService.sendYapDirectly(
+        user_id,
+        target_user_id,
+        question_id,
+        queryManager,
+        true,
+      );
+    }
 
     if (!productData?.length) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);

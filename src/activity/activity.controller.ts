@@ -44,7 +44,8 @@ export class ActivityController {
 
   @Post('has_inbox')
   async hasInbox(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return { inbox: 0, activity: 0 };
+    const data = await this.activityService.hasData(jwtDecoded.user_id);
+    return data;
   }
 
   @Post('p_data')

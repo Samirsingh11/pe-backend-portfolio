@@ -9,7 +9,9 @@ describe('UserProductRelationsService', () => {
       providers: [UserProductRelationsService],
     }).compile();
 
-    service = module.get<UserProductRelationsService>(UserProductRelationsService);
+    service = module.get<UserProductRelationsService>(
+      UserProductRelationsService,
+    );
   });
 
   it('should be defined', () => {

@@ -16,7 +16,7 @@ import * as fs from 'fs';
 const execAsync = promisify(exec);
 initializeConfig();
 
-const healthCheckTime = 2 * 60 * 1000;
+const healthCheckTime = 60 * 1000;
 // const healthCheckTime = 30 * 1000;
 
 const requiredEnvVars = [

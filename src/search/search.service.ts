@@ -824,6 +824,11 @@ VALUES
               must: [
                 ...must,
                 {
+                  exists: {
+                    field: 'is_ten_digit',
+                  },
+                },
+                {
                   term: {
                     from_user: user.id,
                   },
@@ -941,6 +946,11 @@ VALUES
               bool: {
                 must: [
                   {
+                    exists: {
+                      field: 'is_ten_digit',
+                    },
+                  },
+                  {
                     match: {
                       from_user: user_id,
                     },
@@ -1006,6 +1016,11 @@ VALUES
               bool: {
                 must: [
                   {
+                    exists: {
+                      field: 'is_ten_digit',
+                    },
+                  },
+                  {
                     match: {
                       from_user: user_id,
                     },
@@ -1067,6 +1082,11 @@ VALUES
             query: {
               bool: {
                 must: [
+                  {
+                    exists: {
+                      field: 'is_ten_digit',
+                    },
+                  },
                   {
                     match: {
                       from_user: user_id,
@@ -1711,6 +1731,11 @@ VALUES
           bool: {
             must: [
               {
+                exists: {
+                  field: 'is_ten_digit',
+                },
+              },
+              {
                 match: {
                   from_user: user_id,
                 },
@@ -1791,6 +1816,11 @@ VALUES
           bool: {
             must: [
               {
+                exists: {
+                  field: 'is_ten_digit',
+                },
+              },
+              {
                 match: {
                   from_user: user_id,
                 },
@@ -1826,8 +1856,19 @@ VALUES
       size: 0,
       body: {
         query: {
-          terms: {
-            number: ids,
+          bool: {
+            must: [
+              {
+                exists: {
+                  field: 'is_ten_digit',
+                },
+              },
+              {
+                terms: {
+                  number: ids,
+                },
+              },
+            ],
           },
         },
         aggs: {
@@ -2482,6 +2523,66 @@ VALUES
     return data;
   }
 
+  async getNewActivityAndNotificationCount(
+    user_id: number,
+    last_fetch_time: number,
+  ): Promise<number> {
+    const friends = await this.getDirectRelations(user_id, [
+      RelationsStatusEnum.approved,
+    ]);
+
+    const [activityCount, notificationCount] = await Promise.all([
+      this.elasticsearchService.count({
+        index: ElasticSearchEnumValues.activity_idx,
+        body: {
+          query: {
+            bool: {
+              must: [
+                {
+                  terms: {
+                    selected_user_id: friends,
+                  },
+                },
+                {
+                  range: {
+                    selected_time: {
+                      gt: last_fetch_time,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+      this.elasticsearchService.count({
+        index: ElasticSearchEnumValues.notif_idx,
+        body: {
+          query: {
+            bool: {
+              must: [
+                {
+                  term: {
+                    for_user_id: user_id,
+                  },
+                },
+                {
+                  range: {
+                    creation_datetime: {
+                      gt: last_fetch_time,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ]);
+
+    return activityCount.count + notificationCount.count;
+  }
+
   async activityFeed(
     user_id: number,
     pagination_key: number,
@@ -2618,6 +2719,11 @@ VALUES
       query: {
         bool: {
           must: [
+            {
+              exists: {
+                field: 'is_ten_digit',
+              },
+            },
             {
               term: {
                 from_user: userId,

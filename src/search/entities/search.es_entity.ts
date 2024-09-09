@@ -97,6 +97,9 @@ export const ContactsDocument = {
       drips_count: {
         type: 'integer',
       },
+      is_ten_digit: {
+        type: 'boolean',
+      },
     },
   },
 };

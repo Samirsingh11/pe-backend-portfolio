@@ -7,6 +7,8 @@ import { ContactBook } from './entities/contact_book.entity';
 import { CacheHelperModule } from '../cache_helper/cache_helper.module';
 import { SearchModule } from '../search/search.module';
 import { UserModule } from '../user/user.module';
+import { UserProductRelation } from '../user_product_relations/entities/user_product_relation.entity';
+import { UserProductRelationsModule } from '../user_product_relations/user_product_relations.module';
 
 @Module({
   imports: [
@@ -14,6 +16,7 @@ import { UserModule } from '../user/user.module';
     forwardRef(() => CacheHelperModule),
     forwardRef(() => SearchModule),
     forwardRef(() => UserModule),
+    forwardRef(() => UserProductRelationsModule),
   ],
   controllers: [ContactBookController, suggestionsController],
   providers: [ContactBookService],

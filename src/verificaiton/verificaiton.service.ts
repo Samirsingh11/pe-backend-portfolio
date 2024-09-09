@@ -65,16 +65,22 @@ export class VerificaitonService {
     return otp_data;
   }
 
+  async updateOtpDataRetries(phone_number: number, type: OtpType) {
+    const key = this.cacheHelperService.sms_otp_key + phone_number + type;
+    await this.cacheHelperService.Hincrby(key, 'retries', 1);
+  }
+
   async sendOtp(requestOtp: RequestOtp) {
     const { phone_number, type } = requestOtp;
 
     let old_otp: any = await this.getOtpData(phone_number, type);
-    console.log({ old_otp });
+
+    const minutesToBuffer = 0.5;
 
     // 10 second phle aya req toh naya req ki trha handle
     if (
       old_otp &&
-      5 * (45 + Math.floor(5 + Math.random() * 5)) * 1000 -
+      minutesToBuffer * (45 + Math.floor(5 + Math.random() * 5)) * 1000 -
         (new Date().getTime() - old_otp.sent_time)
     ) {
       let last_send_record: any = old_otp.last_send_record;
@@ -98,8 +104,11 @@ export class VerificaitonService {
       // resent the same otp and update retries
 
       let time_left =
-        5 * 60 * 1000 - (new Date().getTime() - old_otp.sent_time);
-      if (time_left) {
+        minutesToBuffer * 60 * 1000 -
+        (new Date().getTime() - old_otp.sent_time);
+
+      if (time_left > 0) {
+        old_otp['retries'] = 0;
         time_left = Math.floor(time_left / 1000);
         await this.cacheHelperService.hset(
           this.cacheHelperService.sms_otp_key + phone_number + type,
@@ -175,13 +184,18 @@ export class VerificaitonService {
       );
     }
 
-    if (otp_data.retries >= 6) {
+    console.log({ retries: otp_data.retries });
+    if (otp_data.retries >= 3) {
       throw new BadRequestException(ERROR_MESSAGE.RESENT_OTP_TOO_MANY_ATTEMPTS);
     }
 
     otp_data.retries += otp_data.retries + 1;
 
     if (otp_data.otp != verification_data.otp) {
+      await this.updateOtpDataRetries(
+        verification_data.phone_number,
+        verification_data.type,
+      );
       return {
         result: '0',
         type: verification_data.type,
