@@ -377,7 +377,7 @@ export class ActivityService {
           ],
           seen:
             lastFeedFetchTime >
-            new Date(notifIdToDataDict[r.id].selection_time).getTime()
+            new Date(feedIdToDataDict[r.id].selection_time).getTime()
               ? true
               : false,
           sub_title: feedIdToDataDict[r.id].prompt,
