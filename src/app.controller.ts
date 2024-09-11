@@ -32,8 +32,8 @@ export class AppController {
       lateInitInstaAppId: '',
       settingsScreenShareText: 'share the app',
       mixPannelToken: '',
-      showUpdatePopup: true,
-      showUpdatePopNotForce: false,
+      // showUpdatePopup: true,
+      // showUpdatePopNotForce: true,
     };
   }
 
