@@ -620,11 +620,7 @@ with
 
     let [pending_friends, fof, from_school, from_contact, ci] =
       await Promise.all([
-        this.searchService.getTopPendingFriends(
-          user_id,
-          getAllRelationsIds,
-          resultsLength,
-        ),
+        this.searchService.getTopPendingFriends(user_id, [], resultsLength),
 
         this.searchService.getFriendsOfFriendsUser(
           user_id,
