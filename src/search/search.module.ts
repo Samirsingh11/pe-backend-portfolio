@@ -25,36 +25,36 @@ export class SearchModule implements OnModuleInit {
   constructor(private searchService: SearchService) {}
 
   async onModuleInit() {
-    const data: {
-      county: string;
-      location: {
-        lat: number;
-        lon: number;
-      };
-      id: number;
-      ins_type: InstitutionTypeEnum;
-      institution_name: string;
-      number_of_members: number;
-      city: string;
-    }[] = [];
-    const filePath = `./init_school.csv`;
-    const jsonArray = await csvtojson().fromFile(filePath);
-    let n = 192929292;
-    for (let i = 0; i < jsonArray.length; i++) {
-      const jsonData = jsonArray[i];
-      data.push({
-        id: ++n,
-        city: jsonData['CITY'],
-        county: jsonData['COUNTY'],
-        ins_type: InstitutionTypeEnum.school,
-        institution_name: jsonData['real_name'],
-        location: {
-          lat: jsonData['LATITUDE'],
-          lon: jsonData['LONGITUDE'],
-        },
-        number_of_members: Math.floor(Math.random() * 50 + 150),
-      });
-    }
+    // const data: {
+    //   county: string;
+    //   location: {
+    //     lat: number;
+    //     lon: number;
+    //   };
+    //   id: number;
+    //   ins_type: InstitutionTypeEnum;
+    //   institution_name: string;
+    //   number_of_members: number;
+    //   city: string;
+    // }[] = [];
+    // const filePath = `./init_school.csv`;
+    // const jsonArray = await csvtojson().fromFile(filePath);
+    // let n = 192929292;
+    // for (let i = 0; i < jsonArray.length; i++) {
+    //   const jsonData = jsonArray[i];
+    //   data.push({
+    //     id: ++n,
+    //     city: jsonData['CITY'],
+    //     county: jsonData['COUNTY'],
+    //     ins_type: InstitutionTypeEnum.school,
+    //     institution_name: jsonData['real_name'],
+    //     location: {
+    //       lat: jsonData['LATITUDE'],
+    //       lon: jsonData['LONGITUDE'],
+    //     },
+    //     number_of_members: Math.floor(Math.random() * 50 + 150),
+    //   });
+    // }
     // console.log(jsonArray.length, data.length);
     // let dd = await this.searchService.initInstitution(data);
   }
