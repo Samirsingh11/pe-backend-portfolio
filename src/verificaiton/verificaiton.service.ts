@@ -104,7 +104,7 @@ export class VerificaitonService {
         Body: `your yap verification code is: ${code}`,
       });
 
-      if (configService.getValue('ENV') == 'prod') {
+      if (configService.getValue('ENV') == 'prod' && false) {
         const response = await axios.post(url, data, config);
       }
     } catch (e) {
