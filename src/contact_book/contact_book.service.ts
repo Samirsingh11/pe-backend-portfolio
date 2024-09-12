@@ -929,13 +929,15 @@ with
       promises = [];
 
       to_fetch_from_db.map((r) => {
-        promises.push(
-          this.cacheHelperService.hset(
-            this.cacheHelperService.contact_details + r + user_id,
-            finalResultDict[r],
-            12 * 60 * 60,
-          ),
-        );
+        if (finalResultDict[r]) {
+          promises.push(
+            this.cacheHelperService.hset(
+              this.cacheHelperService.contact_details + r + user_id,
+              finalResultDict[r],
+              12 * 60 * 60,
+            ),
+          );
+        }
       });
 
       await Promise.all(promises);
