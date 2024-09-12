@@ -38,6 +38,7 @@ export class AppController {
       settingsScreenShareText: 'share the app',
       mixPannelToken: '',
       MilisInboxLoadTime: 500,
+      inviteImgBaseUrl: 'http://portfolio.example.invalid/',
     };
   }
 

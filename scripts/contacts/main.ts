@@ -915,6 +915,7 @@ with
       DISTINCT ON (format_data.number)
       COALESCE(format_data.id,insert_phone_number.id) as id,
       format_data.number,
+      format_data.country_code,
       um.id as um_id
     from
       format_data
@@ -980,7 +981,12 @@ with
 
       let es_data = [];
       qq_res.map((r) => {
-        es_data.push({ number: r.id, real_number: r.number, onAppId: r.um_id });
+        es_data.push({
+          number: r.id,
+          real_number: r.number,
+          onAppId: r.um_id,
+          dt: r.country_code,
+        });
       });
 
       return await this.bulkUpsertCreateContacts(
@@ -993,7 +999,12 @@ with
 
   async bulkUpsertCreateContacts(
     user_id: number,
-    contacts: { number: number; onAppId: number; real_number: number }[],
+    contacts: {
+      number: number;
+      onAppId: number;
+      real_number: number;
+      dt: number;
+    }[],
     force = false,
   ) {
     const bulkOperations = [];
@@ -1025,6 +1036,7 @@ with
           drips_count: 0,
           is_ten_digit:
             contact?.real_number.toString().length == 10 ? true : false,
+          dt: contact?.dt,
         },
       });
     }

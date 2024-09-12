@@ -42,3 +42,4 @@ export const optionsRecreateTimeForOldUser = 30 * 60 * 1000;
 export const globalMaxDecay = 0.65; // because of context have very low decay
 export const specialUserMaxDecay = 0.65; // because of context have very low decay
 export const notSoSpecialUserMaxDecay = 0.2;
+export const defaultEmojiUrl = 'http://portfolio.example.invalid/';

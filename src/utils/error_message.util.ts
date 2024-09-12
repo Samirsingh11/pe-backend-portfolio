@@ -18,4 +18,5 @@ export const ERROR_MESSAGE = {
   account_with_this_phone_number_already_exists: `looks like there's already an account with this phone number!📱`,
   account_not_found: `oops! can't find that account 😕`,
   user_not_found: `user not found 😬try checking again!`,
+  abusive_word: `oops! that word's not allowed 😬 please choose a different name`,
 };

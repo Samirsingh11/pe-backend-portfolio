@@ -56,6 +56,8 @@ import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 import { oneDayMilis } from '../utils/expiry_time.util';
 import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
+import { configService } from '../utils/config_service.util';
+import { emojiToUrl } from '../utils/emoji_to_unicode.util';
 
 const randomTypeDataTtl = 24 * 60 * 60 * 1000;
 
@@ -412,7 +414,7 @@ export class QuestionsService {
           )
         )[0]?.next_polls_in;
         await this.userProductRelationsService.alotProductInTransaction(
-          16,
+          configService.getValue('ENV') == 'prod' ? 31 : 16,
           user_id,
           null,
           null,
@@ -2019,7 +2021,7 @@ where
           emoji: que.emoji,
           prompt: que.prompt,
           set_no: questionSeriesSlot(que.shuffle_count),
-          img_url: AllEmojis[Math.floor(AllEmojis.length * Math.random())],
+          img_url: emojiToUrl(que.emoji),
           total_options: 4,
           worth: 24,
         };
@@ -2243,8 +2245,7 @@ where
 
     for (let i = 0; i < random_questions.length; i++) {
       let question = random_questions[i];
-      question.image_url =
-        AllEmojis[Math.floor(AllEmojis.length * Math.random())];
+      question.image_url = emojiToUrl(question.emoji);
       let options: {
         id?: number;
         type?: OptionTypeEnum;

@@ -359,7 +359,7 @@ VALUES
           .catch((e) => e),
       ]);
 
-      if (i % 50 == 0 && i > 1) {
+      if (i % 500 == 0 && i > 1) {
         await randomRangeSleep(5, 5);
         await Promise.allSettled(promises);
         promises = [];

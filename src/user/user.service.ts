@@ -38,6 +38,7 @@ import {
 import { GenderEnum } from './enums/user.enum';
 import { PhaseOfLife } from '../phase_of_life/entities/phase_of_life.entity';
 import { findOtherUserInterface } from './interfaces/user.interface';
+import { userAbusiveWords } from './constants/user.constants';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -741,7 +742,32 @@ where
     }
   }
 
-  async updateLocation() {}
+  abusiveWordsHelper(first_name?: string, last_name?: string) {
+    const abusiveWordsDict = {};
+    userAbusiveWords.map((r) => {
+      abusiveWordsDict[r.toLowerCase()] = 1;
+    });
+    const checkName = (name: string) => {
+      name = name.toLowerCase();
+      const lowercaseName = name.toLowerCase().replace(/\s+/g, '');
+      if (abusiveWordsDict[lowercaseName]) {
+        throw new BadRequestException(ERROR_MESSAGE.abusive_word);
+      }
+
+      for (const word of userAbusiveWords) {
+        if (lowercaseName.includes(word.toLowerCase())) {
+          throw new BadRequestException(ERROR_MESSAGE.abusive_word);
+        }
+      }
+    };
+
+    if (first_name) checkName(first_name);
+    if (last_name) checkName(last_name);
+
+    if (first_name && last_name) {
+      checkName(first_name + last_name);
+    }
+  }
 
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
     let { first_name, gender, last_name, profile_pic, snap_id } = updateUserDto;
@@ -773,6 +799,15 @@ where
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('Last name'));
       }
+    }
+
+    const fn = upsert_obj['first_name'] || old_user_obj.first_name;
+    const ln = upsert_obj['last_name'] || old_user_obj.last_name;
+    if (fn || ln) {
+      this.abusiveWordsHelper(
+        upsert_obj['first_name'] || old_user_obj.first_name,
+        upsert_obj['last_name'] || old_user_obj.last_name,
+      );
     }
 
     if (gender !== undefined && !old_user_obj.gender) {

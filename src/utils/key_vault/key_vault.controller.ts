@@ -38,8 +38,6 @@ export class KeyVaultController {
       user_id = tokenInfo.user_id;
     } catch (e) {}
 
-    console.log('data');
-
     const data = await this.keyVaultService.getRS(user_id, deviceId, time);
     reqRes.res.setHeader('ct', new Date(data.time).getTime());
 

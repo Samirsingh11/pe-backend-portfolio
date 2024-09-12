@@ -84,6 +84,9 @@ export const ImagekitCustomTransformer = (path: string, configs: {}) => {
   if (path.includes('ik-t')) {
     return path;
   }
+  if (path.includes('prod-yap1') || path.includes('yap-invites1')) {
+    path = path.split('/').slice(1).join('/');
+  }
 
   data = imageKitInstanceMainBucket.url({
     path: path,

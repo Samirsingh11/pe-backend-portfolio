@@ -31,8 +31,6 @@ export class FcmHandlerController {
     @Body() dd,
     @GetHeaderCustom(HeadersKeyEnum.DEVICEID) deviceId: string,
   ) {
-    console.log({ deviceId });
-
     // return;
     const token = req.get('authorization')?.replace('Bearer', '').trim();
     let user_id;

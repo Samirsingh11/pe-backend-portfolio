@@ -8475,13 +8475,13 @@ export class QuestionsModule implements OnModuleInit {
       },
     ];
 
-    // this.questionsService.upsertQuestions(
+    // await this.questionsService.upsertQuestions(
     //   generalQuestions.map((r) => {
     //     return {
     //       categories: r.CATEGORY.trim().toLowerCase(),
     //       emoji: r.EMOJI,
     //       prompt: r.Question.trim(),
-    //       sub_categories: r['Crush Scale (1-5)'].toString(),
+    //       sub_categories: r['Crush Scale (1-5)'].toString().toLowerCase(),
     //     };
     //   }),
     // );
