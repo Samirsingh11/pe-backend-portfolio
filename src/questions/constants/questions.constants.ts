@@ -1,4 +1,4 @@
-export const AllEmojis = [
+export const AllEmojis1 = [
   'https://em-content.zobj.net/source/twitter/376/grinning-face_1f600.png',
   'https://em-content.zobj.net/source/twitter/376/grinning-face-with-big-eyes_1f603.png',
   'https://em-content.zobj.net/source/twitter/376/grinning-face-with-smiling-eyes_1f604.png',
@@ -127,3 +127,5 @@ export const AllEmojis = [
   'https://em-content.zobj.net/source/twitter/376/hear-no-evil-monkey_1f649.png',
   'https://em-content.zobj.net/source/twitter/376/speak-no-evil-monkey_1f64a.png',
 ];
+
+export const AllEmojis = [];

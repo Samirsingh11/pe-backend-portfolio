@@ -1,18 +1,28 @@
-import { IsEnum, IsNumber, IsOptional } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { ActivityRevealType } from '../../questions/enums/questions.enum';
 
 export class CreateActivityDto {}
 
 export class InboxYouPagination {
   @IsOptional()
-  @IsNumber()
-  pagination_key: number;
+  @IsString()
+  pagination_key: string;
 }
 
 export class InboxFriendsPagination {
   @IsOptional()
-  @IsNumber()
-  pagination_key: number;
+  @IsString()
+  pagination_key: string;
+
+  @IsOptional()
+  @IsBoolean()
+  on_screen: boolean;
 }
 
 export class GetPollDataDto {

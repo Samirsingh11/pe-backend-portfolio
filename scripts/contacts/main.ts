@@ -43,12 +43,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -354,7 +356,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -585,22 +587,24 @@ class App {
         // console.log({ eventData });
 
         let result = false;
-        if (eventData && eventData.contacts) {
+        if (eventData && eventData.contacts?.contacts) {
           result = await this.uploadContactHandler({
             contact: eventData.contacts,
             user_id: eventData.for_user_id,
           });
+          if (result) {
+            await this.pushEvent<eventDataListenerNameEnum.new_yaps>(
+              `new_yaps_events_${eventData.for_user_id}_${Math.random()}`,
+              { for_user_id: eventData.for_user_id },
+              eventDataListenerNameEnum.new_yaps,
+            );
+          }
         } else {
           result = true;
         }
 
         if (result) {
           // on complete create options
-          await this.pushEvent<eventDataListenerNameEnum.new_yaps>(
-            `new_yaps_events_${eventData.for_user_id}_${Math.random()}`,
-            { for_user_id: eventData.for_user_id },
-            eventDataListenerNameEnum.new_yaps,
-          );
           await this.redisClient.zrem(this.appName, lastItem);
           await this.redisClient.del(singleDataKey);
         }

@@ -16,7 +16,11 @@ import { getCircularReplacer } from '../utils/get_circular_replacer_json';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { CacheHelperModule } from '../cache_helper/cache_helper.module';
 import { CacheHelperService } from '../cache_helper/cache_helper.service';
-import { RelationsStatusEnum } from '../relations/enums/relations.enum';
+import {
+  getInverseStatus,
+  RelationActionTypeEnum,
+  RelationsStatusEnum,
+} from '../relations/enums/relations.enum';
 import e from 'express';
 import { InstitutionTypeEnum } from '../institution/enums/institution_type.enum';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -57,6 +61,16 @@ import { measure } from '../questions/questions.service';
 import { shuffle } from '../utils/shuffle_arr.util';
 import { GenderEnum } from '../user/enums/user.enum';
 import { weightedRandomSelect } from '../utils/weighted_random_select.util';
+import { ActivityService } from '../activity/activity.service';
+import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
+
+enum searchCategoriesEnum {
+  from_contact = 'from contact',
+  pending_friends = 'pending frieds',
+  from_school = 'from school',
+  people_you_may_know = 'people you may know',
+  friends_of_friends = 'friends of friends',
+}
 
 const productData = {
   premium: {
@@ -252,6 +266,9 @@ export class SearchService {
     @Inject(LoggerFactoryIoCAnchor) private loggerFactory: LoggerFactory,
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
+
+    @Inject(forwardRef(() => ActivityService))
+    private readonly activityService: ActivityService,
 
     @Inject(forwardRef(() => UserService))
     private readonly userService: UserService,
@@ -670,11 +687,14 @@ VALUES
     return friends;
   }
 
-  createGradeGenderDistanceObjs(user: {
-    grade_status: any;
-    gender: any;
-    insti_type: any;
-  }) {
+  createGradeGenderDistanceObjs(
+    user: {
+      grade_status: any;
+      gender: any;
+      insti_type: any;
+    },
+    isCrossGender = false,
+  ) {
     let result: { [key: string]: number } = {};
 
     const allGrades = [
@@ -768,7 +788,7 @@ VALUES
 
       scoreMultiplier.push({
         user_id: userIdx.id,
-        score: distanceKeys[`${userIdx.grade}_${userIdx.gender}`] ?? 10,
+        score: distanceKeys[`${userIdx.grade}_${userIdx.gender}`] ?? 1,
       });
     });
 
@@ -1163,7 +1183,7 @@ VALUES
     return [];
   }
 
-  async getAllRelations(user_id) {
+  async getAllRelations(user_id: number, withStatus = false) {
     const body = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.relations_idx,
       query: {
@@ -1182,9 +1202,12 @@ VALUES
     const relationsList = [];
 
     // @ts-ignore
-    body.hits.hits[0]?._source?.friends?.map((r) =>
-      relationsList.push(r.friend_id),
-    );
+    body.hits.hits[0]?._source?.friends?.map((r) => {
+      if (withStatus) {
+        relationsList.push(r.status);
+      }
+      relationsList.push(r.friend_id);
+    });
 
     return relationsList || [];
   }
@@ -1308,6 +1331,78 @@ VALUES
     return friends;
   }
 
+  async fromContactIntersection(
+    user_id: number,
+    intersection_user_ids: number[],
+  ) {
+    const result = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      _source: ['on_app_id'],
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                from_user: user_id,
+              },
+            },
+            {
+              terms: {
+                on_app_id: intersection_user_ids,
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    return result.hits.hits.map((r) => r._source['on_app_id']);
+  }
+
+  async getFriendsOfFriendsIntersection(
+    user_id: number,
+    intersection_list: number[],
+  ): Promise<number[]> {
+    const direct_friends = await this.getDirectRelations(user_id, [
+      RelationsStatusEnum.pending,
+    ]);
+
+    const body = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: intersection_list.length,
+      _source: ['id'],
+      body: {
+        query: {
+          bool: {
+            must: [
+              {
+                terms: {
+                  id: intersection_list,
+                },
+              },
+              {
+                nested: {
+                  path: 'friends',
+                  query: {
+                    bool: {
+                      must: [
+                        { terms: { 'friends.friend_id': direct_friends } },
+                        { term: { 'friends.status': 'approved' } },
+                      ],
+                    },
+                  },
+                },
+              },
+            ],
+            must_not: [{ terms: { id: [...direct_friends, user_id] } }],
+          },
+        },
+      },
+    });
+
+    // @ts-ignore
+    return body.hits.hits.map((hit) => hit._source.id);
+  }
   async getFriendsOfFriendsUser(
     user_id: number,
     exclude_list = [],
@@ -1456,6 +1551,7 @@ VALUES
     user_id: number,
     exclude_ids: number[],
     pagination_result = fromSchoolLength,
+    doGradeSorting = true,
   ) {
     // what we can do is instead calculate fof of from school
     let self_data = await this.elasticsearchService.search({
@@ -1470,11 +1566,87 @@ VALUES
 
     // @ts-ignore
     let data: { grade: string; insti_id: number } =
-      self_data.hits.hits?.[0]?._source;
+      self_data.hits.hits?.[0]?._source || {};
 
-    if (!data?.insti_id || !data?.grade) {
+    if (!(data?.insti_id || !data?.grade) && doGradeSorting) {
       return [];
     }
+
+    let userGrade;
+
+    if (!doGradeSorting) {
+      const relatedGrades = await this.userRepo.query(
+        `
+     WITH
+  grade_data AS (
+    SELECT
+      jsonb_each.key AS grade,
+      jsonb_object_keys(jsonb_each.value) AS inner_key,
+      jsonb_each.value,pol.institution_id as insti_id
+    FROM
+      phone_invite_data
+      CROSS JOIN jsonb_each(phone_invite_data.invite_from_data)
+      INNER JOIN user_master um ON um.id = $1
+      AND um.phone_number_id = phone_invite_data.phone_number_id
+      LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
+    WHERE
+      phone_invite_data.institution_id = pol.institution_id
+  ),
+  grade_counts AS (
+    SELECT
+      grade,
+    	grade_data.insti_id,
+      COUNT(*) AS inner_count
+    FROM
+      grade_data
+    GROUP BY
+      grade,insti_id
+  )
+SELECT
+  grade,
+  insti_id
+  inner_count
+FROM
+  grade_counts
+ORDER BY
+  inner_count DESC
+LIMIT
+  1;
+        `,
+        [user_id],
+      );
+      if (relatedGrades[0]?.grade && data) {
+        data.grade = relatedGrades[0]?.grade;
+        doGradeSorting = true;
+      } else {
+        const instiId = await this.userRepo.query(
+          `
+          select
+            pol.institution_id,
+            pol.grade_status
+          from
+            user_master um
+            inner join phase_of_life pol on pol.id = um.curr_pol_id
+            where um.id=$1
+          `,
+          [user_id],
+        );
+
+        if (!instiId[0]) {
+          return [];
+        }
+
+        data.grade = instiId[0].grade_status;
+        data.insti_id = instiId[0].institution_id;
+        doGradeSorting = true;
+      }
+    }
+
+    let keys = [data?.grade];
+    const instiType = data?.grade?.includes('grade')
+      ? InstitutionTypeEnum.school
+      : InstitutionTypeEnum.college;
+    keys = [...keys, ...(measure[instiType][data?.grade] || [])];
 
     const gradeScores = {
       grade8: 1,
@@ -1509,7 +1681,7 @@ VALUES
       )
       .join(' else ');
 
-    let frm_scl = await this.elasticsearchService.search({
+    const body = {
       index: ElasticSearchEnumValues.user_idx,
       size: pagination_result,
       _source: ['id', 'grade'],
@@ -1556,13 +1728,15 @@ VALUES
             {
               script_score: {
                 script: {
-                  source: `
-                      if (doc['grade'].value == '${data.grade}') { 
-                        return 100; 
-                      } 
-                      ${gradeScriptConditions}
-                      else { return 10; }
-                    `,
+                  source: `${
+                    doGradeSorting
+                      ? `if (doc['grade'].value == '${data.grade}') { 
+                          return 100; 
+                        } 
+                        ${gradeScriptConditions}
+                        else { return 10; }`
+                      : `return Math.random()`
+                  } `,
                 },
               },
             },
@@ -1570,7 +1744,11 @@ VALUES
           boost_mode: 'replace',
         },
       },
-    });
+    };
+
+    gradeScores[data.grade] = 100;
+
+    let frm_scl = await this.elasticsearchService.search(body);
 
     let ordered_grade = [];
     let ordered_grade_maintained = {};
@@ -1586,11 +1764,10 @@ VALUES
     });
 
     // @ts-ignore
-    let getFof = await this.FriendsOfFriendsRanking(hits, [user_id]);
-    let getFofDict = {};
-    getFof.map((r) => {
-      getFofDict[r.friend_id] = r.mutual_friends_count;
-    });
+    let getFofDict = await this.calculateMutuals(
+      user_id,
+      hits.map((r) => r.id),
+    );
 
     hits.map((r, idx) => {
       hits[idx]['mutuals'] = getFofDict[r.id] || 0;
@@ -1602,7 +1779,9 @@ VALUES
     let result: { mutuals: number; user_id: number; grade: string }[] =
       hits.sort((a, b) => {
         if (a.grade != b.grade) {
-          return gradeScores[b.grade] - gradeScores[a.grade];
+          return doGradeSorting
+            ? gradeScores[b.grade] - gradeScores[a.grade]
+            : 1;
         }
         return b['mutuals'] - a['mutuals'];
       });
@@ -1851,7 +2030,7 @@ VALUES
     // @ts-ignore
     let ids = result.hits.hits.map((r) => r._source.number);
 
-    const agg_result = await this.elasticsearchService.search({
+    const body = {
       index: ElasticSearchEnumValues.ci_idx,
       size: 0,
       body: {
@@ -1875,14 +2054,14 @@ VALUES
           number_buckets: {
             terms: {
               field: 'number',
-              size: pagination_result,
+              size: 30,
             },
             aggs: {
               exclude_user: {
                 filter: {
                   bool: {
                     must_not: {
-                      terms: { from_user: exclude_ids },
+                      terms: { from_user: [] },
                     },
                   },
                 },
@@ -1903,7 +2082,12 @@ VALUES
           },
         },
       },
-    });
+    };
+
+    const fs = require('fs');
+    fs.writeFileSync('cde', JSON.stringify(body));
+
+    const agg_result = await this.elasticsearchService.search(body);
 
     // @ts-ignore
     const buckets = agg_result.aggregations.number_buckets.buckets;
@@ -2114,17 +2298,371 @@ VALUES
     };
   }
 
+  async relationIntersectionList(
+    user_id: number,
+    status: RelationsStatusEnum,
+    intersection_user_ids: number[],
+  ) {
+    const inverseStatus = getInverseStatus(status);
+    const data = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      _source: ['id'],
+      query: {
+        bool: {
+          must: [
+            {
+              terms: {
+                id: intersection_user_ids,
+              },
+            },
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  bool: {
+                    must: [
+                      { term: { 'friends.friend_id': user_id } },
+                      { term: { 'friends.status': inverseStatus } },
+                    ],
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    return data.hits.hits.map((r) => r._source['id']);
+  }
+
+  async getRelationStatus(
+    user_id: number,
+    other_user_ids: number[],
+  ): Promise<Record<number, RelationsStatusEnum>> {
+    const result = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      _source: ['friends'],
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                id: user_id,
+              },
+            },
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  terms: {
+                    'friends.friend_id': other_user_ids,
+                  },
+                },
+                inner_hits: {
+                  _source: ['friends.friend_id', 'friends.status'],
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const statusMap: Record<number, RelationsStatusEnum> = {};
+
+    if (result.hits.hits.length > 0) {
+      const innerHits = result.hits.hits[0].inner_hits.friends.hits.hits;
+      innerHits.forEach((hit) => {
+        const friend = hit._source;
+        statusMap[friend.friend_id] = friend.status;
+      });
+    }
+
+    return statusMap;
+  }
+
+  // async calculateMutuals(user_id: number, other_user_ids: number) {
+  //   // calculate friends mutuals
+  //   const friendsMutuals = await this.elasticsearchService.search({
+  //     index: ElasticSearchEnumValues.relations_idx,
+  //     query: {
+  //       bool: {
+  //         must_not: [
+  //           {
+  //             term: {
+  //               id: user_id,
+  //             },
+  //           },
+  //         ],
+  //         must: [
+  //           {
+  //             nested: {
+  //               path: 'friends',
+  //               query: {
+  //                 terms:{
+  //                   'friends.'
+  //                 }
+  //               },
+  //             },
+  //           },
+  //         ],
+  //       },
+  //     },
+  //   });
+  //   // calculate contact mutuals
+  // }
+
+  async calculateMutuals(user_id: number, other_user_ids: number[]) {
+    // friends mutuals
+    if (!other_user_ids.length) {
+      return {};
+    }
+    // uske friends aur mere friends ka intersection
+    const friendEsData = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: 0,
+      query: {
+        bool: {
+          must: [
+            {
+              terms: {
+                id: other_user_ids,
+              },
+            },
+          ],
+          filter: [
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  terms: {
+                    'friends.friend_id': {
+                      index: 'relations_idx',
+                      id: user_id.toString(),
+                      path: 'friends.friend_id',
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      aggs: {
+        mutual_friends: {
+          terms: {
+            field: 'id',
+            size: other_user_ids.length,
+          },
+          aggs: {
+            friend_count: {
+              nested: {
+                path: 'friends',
+              },
+              aggs: {
+                mutual_count: {
+                  filter: {
+                    terms: {
+                      'friends.friend_id': {
+                        index: 'relations_idx',
+                        id: user_id.toString(),
+                        path: 'friends.friend_id',
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const friendsFreqData = {};
+
+    friendEsData.aggregations['mutual_friends']['buckets'].map((r) => {
+      friendsFreqData[r['key']] = r['friend_count']['doc_count'];
+    });
+
+    // contact mutuals
+    const esResponse = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      size: 0,
+      query: {
+        bool: {
+          must: [
+            {
+              term: {
+                from_user: user_id,
+              },
+            },
+          ],
+          filter: {
+            terms: {
+              from_user: other_user_ids,
+            },
+          },
+        },
+      },
+      aggs: {
+        mutuals_count: {
+          terms: {
+            field: 'from_user',
+            // @ts-ignore
+            exclude: [user_id],
+            size: 100,
+            order: {
+              _count: 'desc',
+            },
+          },
+        },
+      },
+    });
+
+    const contactResult = {};
+
+    esResponse.aggregations['mutuals_count']['buckets'].map((r) => {
+      contactResult[r.key] = r.doc_count;
+    });
+
+    const freqData = {};
+    other_user_ids.map((r) => {
+      if (
+        contactResult[r.toString() || r] ||
+        friendsFreqData[r.toString() || r]
+      ) {
+        const contactFreq = +(contactResult[r.toString() || r] ?? 0);
+        const friendsFreq = +(friendsFreqData[r.toString() || r] ?? 0);
+        freqData[r] = Math.max(contactFreq, friendsFreq);
+      }
+    });
+
+    return freqData;
+  }
+
+  async categoriesSearch(
+    from_user_id: number,
+    other_user_ids: { id: number; insti_id: number }[],
+  ): Promise<
+    {
+      id: number;
+      insti_id: number;
+      category: number;
+      relation: RelationsStatusEnum;
+      freq?: number;
+    }[]
+  > {
+    // also filter out my id
+    const myData = other_user_ids.find((r) => r.id == from_user_id);
+    if (!myData) {
+      throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
+
+    const result: {
+      id: number;
+      insti_id: number;
+      category: number;
+      relation: RelationsStatusEnum;
+      freq?: number;
+    }[] = [];
+
+    // priority
+    // pending friends
+    // from school
+    // from contact
+    // friends of friends
+    // people you may know
+
+    // friend category?
+
+    // get friends of friends
+    const [fofResult, fromContact, relationMap, freqDict] = await Promise.all([
+      this.getFriendsOfFriendsIntersection(
+        from_user_id,
+        other_user_ids.map((r) => r.id),
+      ),
+      // from contact
+      this.fromContactIntersection(
+        from_user_id,
+        other_user_ids.map((r) => r.id),
+      ),
+      this.getRelationStatus(
+        from_user_id,
+        other_user_ids.map((r) => r.id),
+      ),
+      this.calculateMutuals(
+        from_user_id,
+        other_user_ids.map((r) => r.id),
+      ),
+    ]);
+
+    const blockedUserDict = {};
+    Object.keys(relationMap).map((r) => {
+      if (relationMap[r] == RelationsStatusEnum.got_blocked) {
+        blockedUserDict[r] = 1;
+      }
+    });
+
+    const pendingResultDict = {};
+    Object.keys(relationMap).map((r) => {
+      if (relationMap[r] == RelationsStatusEnum.pending) {
+        pendingResultDict[r] = 1;
+      }
+    });
+
+    const fofResultDict = {};
+    fofResult.map((r) => {
+      fofResultDict[r] = 1;
+    });
+
+    const fromContactDict = {};
+    fromContact.map((r) => {
+      fromContactDict[r] = 1;
+    });
+
+    other_user_ids.map((r) => {
+      if (r.id != myData.id && !blockedUserDict[r.id]) {
+        const localData = {
+          id: r.id,
+          insti_id: r.insti_id,
+          category: 5,
+          relation: relationMap[r.id],
+          freq: freqDict[r.id],
+        };
+        if (pendingResultDict[r.id]) {
+          localData.category = 0;
+        } else if (r.insti_id == myData.insti_id) {
+          localData.category = 2;
+        } else if (fromContactDict[r.id]) {
+          localData.category = 3;
+        } else if (fofResultDict[r.id]) {
+          localData.category = 1;
+        }
+        result.push(localData);
+      }
+    });
+
+    return result;
+  }
+
   async userSearch(
     jwtDecoded: jwtResponseInterface,
     query: string,
     sequence_key?: string,
     pagination_key?: number,
     type?: string,
+    req?: any,
   ) {
+    if (req) {
+      await redDotHeadersHandler(jwtDecoded.user_id, this, req);
+    }
     query = query.trim();
     if (!query) {
       return {};
     }
+
+    // remove from user blocked
 
     let {
       feed_per_call,
@@ -2140,11 +2678,16 @@ VALUES
 
     let es_result = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.user_idx,
-      _source: ['id'],
+      _source: ['id', 'insti_id', 'grade'],
       size: userResultLength,
       query: {
         bool: {
           should: [
+            {
+              term: {
+                id: jwtDecoded.user_id,
+              },
+            },
             {
               match: {
                 user_name: {
@@ -2160,11 +2703,28 @@ VALUES
               },
             },
           ],
+          must_not: [
+            {
+              term: {
+                is_deactivate: true,
+              },
+            },
+            {
+              term: {
+                is_banned: true,
+              },
+            },
+          ],
         },
       },
     });
 
     let all_ids = es_result.hits.hits.map((item: any) => item._source.id);
+    const idsTodata = {};
+    es_result.hits.hits.map((r) => {
+      // @ts-ignore
+      idsTodata[r._source.id] = r._source;
+    });
 
     let result: {
       [name: string]: {
@@ -2175,6 +2735,17 @@ VALUES
         page_type?: number;
       };
     } = {};
+
+    const categoriesData = await this.categoriesSearch(
+      jwtDecoded.user_id,
+      es_result.hits.hits.map((item: any) => item._source),
+    );
+
+    const categoriesDataDict = {};
+
+    categoriesData.map((r) => {
+      categoriesDataDict[r.id] = r;
+    });
 
     let all_data = await this.userService.findBulkOtherUsers(all_ids);
     // let titles = ['friends of friends', 'from school', 'from contact'];
@@ -2196,24 +2767,32 @@ VALUES
 
     all_ids.map((r) => {
       const user_data = all_data[r];
-      if (user_data) {
-        const idx = Math.floor(Math.random() * titles.length);
-        let key = titles[idx];
+      if (user_data && categoriesDataDict[r]) {
+        const pageType = categoriesDataDict[r].category;
+        const keys = inAppSuggestionsTitle[pageType];
+        const key = keys[keys.length - 1];
+
         if (!data_to_return[key]) {
           data_to_return[key] = {
             max_results: 5,
             pagination_result: 10,
             result: [],
-            page_type: page_types[idx],
+            page_type: pageType,
           };
         }
+        const freqCount = categoriesDataDict[r]['freq'];
         data_to_return[key].result.push({
           id: user_data['id'],
           profile_pic: null,
           first_name: user_data['first_name'],
           last_name: user_data['last_name'],
-          subtitle: '10+ mutual friends',
-          status: user_data['status'],
+          subtitle:
+            pageType == 2
+              ? idsTodata[r]['grade']
+              : freqCount > 0
+              ? `${freqCount} mutual ${freqCount == 1 ? `friend` : 'friends'}`
+              : '',
+          status: categoriesDataDict[r]['relation'],
         });
       }
     });
@@ -2523,6 +3102,163 @@ VALUES
     return data;
   }
 
+  async getDataForAutoRefetchAndRedDots(
+    user_id: number,
+    getActivityRedDotData = false,
+  ) {
+    const result = {
+      refetchInbox: undefined,
+      refetchActivity: undefined,
+      redDotFriendsScreen: undefined,
+    };
+
+    const lastActivityInboxRefetchTime =
+      await this.cacheHelperService.redisFetch(
+        `last_activity_inbox_refetch_controller_5_seconds_${user_id}`,
+      );
+
+    if (!lastActivityInboxRefetchTime) {
+      const lastActivityFetchTime2MinKey = `last_activity_refetch_controller_2_min_${user_id}`;
+      const activityLastRefetchHandler =
+        await this.cacheHelperService.redisFetch(lastActivityFetchTime2MinKey);
+      if (!activityLastRefetchHandler) {
+        let offScreenFetchTime =
+          await this.activityService.lastActivityFetchTime(
+            user_id,
+            true,
+            false,
+          );
+        if (!offScreenFetchTime) {
+          const onScreenFetchTime =
+            await this.activityService.lastActivityFetchTime(
+              user_id,
+              true,
+              true,
+            );
+          if (onScreenFetchTime)
+            await this.activityService.setLastActivityFetchTime(
+              user_id,
+              new Date(onScreenFetchTime),
+              true,
+              false,
+            );
+
+          offScreenFetchTime = onScreenFetchTime;
+        }
+        const count = await this.getNewActivityAndNotificationCount(
+          user_id,
+          offScreenFetchTime ? new Date(offScreenFetchTime).getTime() : 0,
+        );
+
+        result.refetchActivity = count > 0;
+        await this.cacheHelperService.redisAdd(
+          lastActivityFetchTime2MinKey,
+          '1',
+          2 * 60,
+        );
+      }
+
+      // inbox check
+      let inboxFetchTimeOffScreen =
+        await this.activityService.lastActivityFetchTime(user_id, false, false);
+      if (inboxFetchTimeOffScreen) {
+        const inboxFetchTimeOnScreen =
+          await this.activityService.lastActivityFetchTime(
+            user_id,
+            false,
+            true,
+          );
+
+        if (inboxFetchTimeOnScreen) {
+          await this.activityService.setLastActivityFetchTime(
+            user_id,
+            new Date(inboxFetchTimeOffScreen),
+            false,
+            false,
+          );
+        }
+        inboxFetchTimeOffScreen = inboxFetchTimeOnScreen;
+      }
+
+      // any inbox after this time
+      const toReloadInbox = await this.getNewInboxBoolean(
+        user_id,
+        inboxFetchTimeOffScreen
+          ? new Date(inboxFetchTimeOffScreen).getTime()
+          : 0,
+      );
+
+      result.refetchInbox = toReloadInbox;
+    }
+
+    if (getActivityRedDotData) {
+      const anyPending = await this.getAnyPendingRequestBoolean(user_id);
+      result.redDotFriendsScreen = anyPending;
+    }
+
+    return result;
+  }
+
+  async getAnyPendingRequestBoolean(user_id: number) {
+    const hasData = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: 1,
+      query: {
+        bool: {
+          filter: [
+            {
+              term: {
+                id: user_id,
+              },
+            },
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  term: {
+                    'friends.status': RelationsStatusEnum.pending,
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      _source: false,
+    });
+
+    return hasData.hits.hits.length > 0;
+  }
+
+  async getNewInboxBoolean(user_id: number, afterTime: number) {
+    const hasData = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.activity_idx,
+      size: 1,
+      body: {
+        query: {
+          bool: {
+            must: [
+              {
+                terms: {
+                  selected_user_id: [user_id],
+                },
+              },
+              {
+                range: {
+                  selected_time: {
+                    gt: afterTime,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    return hasData.hits.hits.length > 0;
+  }
+
   async getNewActivityAndNotificationCount(
     user_id: number,
     last_fetch_time: number,
@@ -2818,25 +3554,50 @@ VALUES
     return data.hits.hits.map((r) => r._source.number);
   }
 
-  async profileSuggestion(
+  // friends
+  async profileSuggestionPart1(
     user_id: number,
-    exclude_list: number[],
+    other_user_id: number,
+    exclude_ids: number[],
     feed_per_call: number,
-  ): Promise<number[]> {
-    const relations = await this.getAllRelations(user_id);
-
-    exclude_list = [...exclude_list, ...relations];
-
-    const data = await this.elasticsearchService.search({
-      index: ElasticSearchEnumValues.user_idx,
-      _source: ['id'],
-      size: profileSuggestionTotalLen,
+    relations: [],
+    myData: {
+      insti_id: number;
+      grade_status: string;
+    },
+  ) {
+    const result_ids = [];
+    // their friends
+    const result = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
       query: {
         bool: {
+          must: [
+            {
+              term: {
+                id: other_user_id,
+              },
+            },
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  term: {
+                    status: RelationActionTypeEnum.approve,
+                  },
+                },
+              },
+            },
+          ],
           must_not: [
             {
-              terms: {
-                id: exclude_list,
+              nested: {
+                path: 'friends',
+                query: {
+                  terms: {
+                    friend_id: [...relations, ...exclude_ids, user_id],
+                  },
+                },
               },
             },
           ],
@@ -2844,8 +3605,285 @@ VALUES
       },
     });
 
+    const theirFriends = [];
+    result.hits.hits[0]?._source?.['friends']?.map((r) =>
+      theirFriends.push(r.friend_id),
+    );
+
+    // same insti users
+    if (theirFriends.length) {
+      const sameInstiResult = await this.elasticsearchService.search({
+        index: ElasticSearchEnumValues.user_idx,
+        _source: ['id'],
+        size: feed_per_call,
+        query: {
+          bool: {
+            must_not: [
+              {
+                terms: {
+                  id: [...exclude_ids, ...relations, user_id],
+                },
+              },
+            ],
+            must: [
+              {
+                term: {
+                  id: theirFriends,
+                },
+              },
+              {
+                term: {
+                  insti_id: myData.insti_id,
+                },
+              },
+            ],
+          },
+        },
+      });
+
+      sameInstiResult.hits.hits.map((r) => {
+        result_ids.push(r._source['id']);
+      });
+
+      // uske dost jo mere dost ke dost hai mere ni
+      if (result_ids.length - feed_per_call) {
+        const friendOfMyFriends = await this.elasticsearchService.search({
+          index: ElasticSearchEnumValues.relations_idx,
+          _source: ['id'],
+          size: result_ids.length - feed_per_call,
+          query: {
+            bool: {
+              must_not: {
+                terms: {
+                  friend_id: [...exclude_ids, ...relations, user_id],
+                },
+              },
+              must: [
+                {
+                  term: {
+                    id: theirFriends,
+                  },
+                },
+                {
+                  nested: {
+                    path: 'friends',
+                    query: {
+                      bool: {
+                        must: [
+                          {
+                            terms: {
+                              friend_id: relations,
+                            },
+                          },
+                          {
+                            term: {
+                              status: RelationActionTypeEnum.approve,
+                            },
+                          },
+                        ],
+                        must_not: {
+                          term: {
+                            friend_id: user_id,
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        });
+        friendOfMyFriends.hits.hits.map((r) => {
+          result_ids.push(r._source['id']);
+        });
+      }
+    }
+
+    return result_ids;
+  }
+
+  // contact
+  async profileSuggestionsPart2(
+    user_id: number,
+    other_user_id: number,
+    exclude_user_ids: number[],
+    exclude_number_ids: number[],
+    feed_per_call: number,
+    relations: [],
+    myData: {
+      insti_id: number;
+      grade_status: string;
+    },
+  ) {
+    const result_user_ids = [];
+    const result_number_ids = [];
+    // contact mutuals on app jo mere dost ni
+    // contact mutuals not on app drips count se
+
+    // contact mutuals on app jo mere dost ni
+    const contactOnAppNotMyFriends = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.ci_idx,
+      size: feed_per_call,
+      _source: ['on_app_id'],
+      query: {
+        bool: {
+          must_not: [
+            {
+              terms: {
+                on_app_id: relations,
+              },
+            },
+          ],
+          must: [
+            {
+              term: {
+                is_ten_digit: true,
+              },
+            },
+            {
+              term: {
+                from_user: user_id,
+              },
+            },
+            {
+              term: {
+                from_user: other_user_id,
+              },
+            },
+            {
+              exists: {
+                field: 'on_app_id',
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    contactOnAppNotMyFriends.hits.hits.map((r) => {
+      result_user_ids.push(r._source['on_app_id']);
+    });
+
+    // contact mutuals not on app drips count se
+    if (feed_per_call - result_user_ids.length) {
+      const body = {
+        index: ElasticSearchEnumValues.ci_idx,
+        size: feed_per_call - result_user_ids.length,
+        _source: ['number'],
+        query: {
+          script_score: {
+            query: {
+              bool: {
+                must_not: [
+                  {
+                    exists: {
+                      field: 'on_app_id',
+                    },
+                  },
+                  {
+                    terms: {
+                      number: exclude_number_ids,
+                    },
+                  },
+                ],
+                must: [
+                  {
+                    term: {
+                      from_user: user_id,
+                    },
+                  },
+                  {
+                    term: {
+                      from_user: other_user_id,
+                    },
+                  },
+                ],
+              },
+            },
+            script: {
+              source:
+                "def dripCount = doc['drips_count'].size() > 0 ? doc['drips_count'].value : 0; def invitedUserCount = doc['invited_users'].size(); return ((Math.random() * 10.0 + 10.0) * (3.0 * Math.max(1, dripCount)) * (2.0 * Math.max(1, invitedUserCount)));",
+            },
+          },
+        },
+      };
+      const fs = require('fs');
+      // fs.writeFileSync('asfhashfas', JSON.stringify(body));
+      const contactNotOnApp = await this.elasticsearchService.search(body);
+
+      contactNotOnApp.hits.hits.map((r) => {
+        result_number_ids.push(r._source['number']);
+      });
+    }
+
+    return { result_user_ids, result_number_ids };
+  }
+
+  // for me give high chances to relations in my u2u but not my friends, same school decay, sometimes from contact maybe add all the scores then give (Math.random() + 0.5)(updating the score by 50%)
+  async profileSuggestion(
+    user_id: number,
+    other_user_id: number,
+    exclude_user_list: number[],
+    exclude_number_list: number[],
+    feed_per_call: number,
+  ) {
+    const distinct_user_ids = [];
+    const distinct_number_ids = [];
+    const myData = (
+      await this.userRepo.query(
+        `
+      select
+        pol.institution_id as insti_id,
+        pol.grade_status
+      from
+        user_master um
+        inner join phase_of_life pol on pol.id = um.curr_pol_id
+      where
+        um.id = $1
+      `,
+        [user_id],
+      )
+    )[0];
+
+    const allRelations: any = await this.getAllRelations(user_id);
+    // friends mutuals, contact mutuals event invite
+    const [allFriends, allContact] = await Promise.all([
+      this.profileSuggestionPart1(
+        user_id,
+        other_user_id,
+        exclude_user_list,
+        feed_per_call,
+        allRelations,
+        myData,
+      ),
+      this.profileSuggestionsPart2(
+        user_id,
+        other_user_id,
+        exclude_user_list,
+        exclude_number_list,
+        feed_per_call,
+        allRelations,
+        myData,
+      ),
+    ]);
+    const setUsers = new Set();
+
+    let totalRequired = 0;
+
+    [...allFriends, ...allContact.result_user_ids].map((r) => {
+      if (totalRequired != 0) {
+        setUsers.add(r);
+        ++totalRequired;
+      }
+    });
+
+    distinct_number_ids.push(
+      ...allContact.result_number_ids.slice(0, feed_per_call - totalRequired),
+    );
+
     // @ts-ignore
-    return data.hits.hits.map((r) => r._source.id);
+    return { user_ids: [...setUsers], distinct_number_ids };
   }
 
   async numberSearch(user_id: number, numbers: string[]) {
@@ -2912,13 +3950,16 @@ VALUES
     keys: string[],
     contact_ids: number[],
     sub_cat_value: string,
-    total_items = 4,
+    total_items = 8,
     exclude_list = [],
     lowPotentialUsers = [],
+    is_new_user = false,
   ): Promise<number[]> {
     const result = [];
 
     const keysResult = this.distanceKeyFormatterWithScore(keys);
+
+    const useScore = is_new_user ? true : Math.random() > 0.5;
 
     const body = {
       size: total_items,
@@ -2982,19 +4023,24 @@ VALUES
                     boost = keysResult[doc['category'].value];
                   }
 
-                  if(isLowProbability && Math.random() < ${globalLowScoreProbability}){
+                  double lowPotentialUserRandom = Math.random();
+                  if(isLowProbability && lowPotentialUserRandom < ${globalLowScoreProbability}){
                     boost = (double) Math.max(1,Math.random() * (boost * 0.75)); // after 6 places before final grade level
                   }
                     
-                    double prob = doc['category'].value == params.excludedKey ? 0.95 : 0.80;
-                    if((isLowProbability && !doc['category'].value.contains(params.sub_cat_val) && Math.random() < prob) || lowProbabilityScore > 6) {
+                    double prob = doc['category'].value == params.excludedKey ? 0.95 : ${globalLowScoreProbability};
+                    if((isLowProbability && lowPotentialUserRandom < prob) || lowProbabilityScore > 6) {
                       boost = 0;
                     }
                     
                   if (isLowProbability) {
-                    return Math.random() * Math.pow(maxDecay, lowProbabilityScore) * boost + boost;
+                    return Math.random() * Math.pow(maxDecay, lowProbabilityScore) * boost + boost ${
+                      useScore ? `+ doc['score'].value` : ``
+                    };
                   } else {
-                    return Math.random() + maxDecay * boost + boost;
+                    return Math.random() + maxDecay * boost + boost ${
+                      useScore ? `+ doc['score'].value` : ``
+                    };
                   }
                     
                 `,
@@ -3022,104 +4068,10 @@ VALUES
       ],
     };
 
+    const fs = require('fs');
     // fs.writeFileSync('asdasdas', JSON.stringify(body));
 
-    const esResult = await this.elasticsearchService.search({
-      size: total_items,
-      min_score: esGlobalMinScore,
-      index: ElasticSearchEnumValues.global_scores_idx,
-      _source: ['number_id'],
-      query: {
-        script_score: {
-          query: {
-            bool: {
-              must: [
-                {
-                  terms: {
-                    category: keys,
-                  },
-                },
-                {
-                  bool: {
-                    should: [
-                      {
-                        exists: {
-                          field: 'on_app_id',
-                        },
-                      },
-                      {
-                        terms: {
-                          number_id: contact_ids,
-                        },
-                      },
-                    ],
-                    minimum_should_match: 1,
-                  },
-                },
-              ],
-              must_not: [
-                {
-                  terms: {
-                    number_id: exclude_list,
-                  },
-                },
-              ],
-            },
-          },
-          script: {
-            source: `
-              Map lowProbabilityMap = params.lowProbabilityMap;
-              Map keysResult = params.keysData;
-              double maxDecay = ${globalMaxDecay};
-  
-              boolean isLowProbability = lowProbabilityMap.containsKey(doc['number_id'].value);
-              int lowProbabilityScore = 1;
-              if(isLowProbability){
-                lowProbabilityScore = lowProbabilityMap[doc['number_id'].value];
-              }
-
-              double boost = 1;
-              if(keysResult.containsKey(doc['category'].value)){
-                boost = keysResult[doc['category'].value];
-              }
-
-              if(isLowProbability && Math.random() < ${globalLowScoreProbability}){
-                boost = (double) Math.max(1,Math.random() * (boost * 0.75)); // after 6 places before final grade level
-              }
-                
-                double prob = doc['category'].value == params.excludedKey ? 0.95 : 0.80;
-                if((isLowProbability && !doc['category'].value.contains(params.sub_cat_val) && Math.random() < prob) || lowProbabilityScore > 6) {
-                  boost = 0;
-                }
-                
-              if (isLowProbability) {
-                return Math.random() * Math.pow(maxDecay, lowProbabilityScore) * boost + boost;
-              } else {
-                return Math.random() + maxDecay * boost + boost;
-              }
-                
-            `,
-            params: {
-              excludedKey: keys[keys.length - 1],
-              sub_cat_val: sub_cat_value,
-              lowProbabilityMap: (() => {
-                const dict = {};
-                lowPotentialUsers.map((r) => {
-                  if (!dict[r]) {
-                    dict[r] = 1;
-                  } else {
-                    dict[r] += 1;
-                  }
-                });
-                return dict;
-              })(),
-
-              keysData: keysResult,
-            },
-          },
-        },
-      },
-    });
+    const esResult = await this.elasticsearchService.search(body);
 
     esResult.hits.hits.map((r) => {
       if (r?._source['number_id'] != null) {
@@ -3250,7 +4202,7 @@ VALUES
                 long leastTime = Long.MAX_VALUE;
                 double reactivatePercentage = 0;
                 String userCategory = doc['category'].value;
-                double maxDecay = ${specialUserMaxDecay} ;
+                double maxDecay = ${specialUserMaxDecay};
 
                 long difference = doc['total_chances_limit'].value - doc['total_picked'].value;
 
@@ -3297,14 +4249,14 @@ VALUES
                 if(keysResult.containsKey(userCategory)){
                   boost = keysResult[userCategory];
                 }
-
-                if(isLowPotentialUser && Math.random() < ${specialLowScoreProbability}){
-                  boost = Math.max(1,Math.random() * boost * 0.75); // after 6 places before final grade level
+                  double lowPotentialUserRandom = Math.random();
+                if(isLowPotentialUser && lowPotentialUserRandom < ${specialLowScoreProbability}){
+                  boost = Math.max(1,Math.random() * (boost * 0.75)); // after 6 places before final grade level
                 }
 
                     
                 double prob = doc['category'].value == params.excludedKey ? 0.95 : ${specialLowScoreProbability};
-                if((isLowPotentialUser && !doc['category'].value.contains(params.sub_cat_value) && Math.random() < prob) || lowPotentialUsersPower > 6) {
+                if((isLowPotentialUser && lowPotentialUserRandom < prob) || lowPotentialUsersPower > 6) {
                   boost = 0;
                 }
 
@@ -3376,7 +4328,7 @@ VALUES
     lowPotentialUsers = [],
   ): Promise<number[]> {
     let keys = [curr_grade];
-    keys = [...keys, ...shuffle(measure[inti_type][curr_grade] || [])];
+    keys = [...keys, ...(measure[inti_type][curr_grade] || [])];
 
     const must_not = [];
 
@@ -3432,10 +4384,6 @@ VALUES
               double gradeValue = ((Number) params.grade_map.get(doc['grade'].value)).doubleValue();
 
               gradeValue = gradeValue * Math.random() + gradeValue;
-
-              if(isLowPotentialUser && Math.random() < params.SchoolUsersWithNearestNeighboursEleminatingBoostPowerProp){
-                gradeValue = 0;
-              }
 
 
               // think of something else too
@@ -3523,5 +4471,254 @@ VALUES
       id: id,
     });
     return body;
+  }
+
+  async getUserGradeDesc(
+    user_id: number,
+    exclude_user_ids: number[],
+    selfUserData?: { grade: string; insti_id: number },
+    paginationResultSize = 10000,
+  ): Promise<number[]> {
+    if (!selfUserData || !selfUserData.grade || !selfUserData.insti_id) {
+      const esData = await this.elasticsearchService.search({
+        index: ElasticSearchEnumValues.user_idx,
+        _source: ['id', 'grade', 'insti_id'],
+        query: {
+          term: {
+            id: user_id,
+          },
+        },
+      });
+      if (!esData.hits.hits.length) {
+        const qrData = (
+          await this.userRepo.query(`
+          select
+            pol.grade_status,
+            pol.institution_id
+          from
+            user_master um
+            left join phase_of_life pol on pol.id = um.curr_pol_id
+          where
+            um.id = $1
+            `)
+        )[0];
+
+        if (!qrData.grade_status) {
+          throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+        }
+        selfUserData = {
+          grade: qrData.grade_status,
+          insti_id: qrData.selfUserData,
+        };
+      } else {
+        selfUserData = {
+          grade: esData.hits.hits[0]._source['grade'],
+          insti_id: esData.hits.hits[0]._source['insti_id'],
+        };
+      }
+    }
+
+    // console.log({ selfUserData });
+
+    const institutionType = selfUserData.grade.includes('grade')
+      ? InstitutionTypeEnum.school
+      : InstitutionTypeEnum.college;
+
+    const keys = [
+      selfUserData.grade,
+      ...measure[institutionType][selfUserData.grade],
+    ];
+
+    const body = {
+      index: ElasticSearchEnumValues.user_idx,
+      _source: ['id'],
+      size: paginationResultSize,
+      query: {
+        script_score: {
+          query: {
+            bool: {
+              must_not: [
+                {
+                  terms: {
+                    id: exclude_user_ids,
+                  },
+                },
+                {
+                  term: {
+                    is_deactivated: true,
+                  },
+                },
+                {
+                  term: {
+                    is_banned: true,
+                  },
+                },
+              ],
+              must: [
+                {
+                  term: {
+                    insti_id: selfUserData.insti_id,
+                  },
+                },
+              ],
+            },
+          },
+          script: {
+            source: `
+                Map gradeMap = params.gradeData;
+                String gradeValue = doc['grade'].value;
+                int score = gradeMap.containsKey(gradeValue) ? gradeMap[gradeValue] : 1;
+
+                return Math.random() * score + score;
+            `,
+            params: {
+              gradeData: (() => {
+                const dict = {};
+
+                keys.map((r, idx) => {
+                  dict[r] = keys.length - idx;
+                });
+
+                return dict;
+              })(),
+            },
+          },
+        },
+      },
+    };
+
+    const fs = require('fs');
+    // fs.writeFileSync('ashdhashdashdas', JSON.stringify(body));
+
+    const esResult = await this.elasticsearchService.search(body);
+
+    return esResult.hits.hits.map((r) => r._source['id']);
+  }
+
+  async getSelfUserProfilRecommendationAlgo(
+    user_id: number,
+    u2uUsersSorted: { pn_id: number; score: number; user_id: number }[],
+    myFriends: number[],
+    userFromGradeDescSorted: number[],
+    contactsOnAppRandom: number[],
+    exclude_user_list: number[],
+    paginationTotalResult = 15,
+  ) {
+    const fofNotMyFriends = await this.elasticsearchService.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      _source: ['id'],
+      size: 250,
+      query: {
+        bool: {
+          must_not: [
+            {
+              terms: {
+                id: [user_id, ...myFriends],
+              },
+            },
+          ],
+          must: [
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  terms: {
+                    'friends.friend_id': myFriends,
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    const userIdsSet = new Set();
+
+    const friendsOfFriends = fofNotMyFriends.hits.hits.map(
+      (r) => r._source['id'],
+    );
+
+    const fofDict = {};
+    friendsOfFriends.map((r, idx) => {
+      userIdsSet.add(r);
+      fofDict[r] = friendsOfFriends.length - idx;
+    });
+    const u2udataDict = {};
+    u2uUsersSorted.map((r, idx) => {
+      // TODO: phone number processing pending
+      if (r.user_id) {
+        userIdsSet.add(r.user_id);
+        u2udataDict[r.user_id] = r.score;
+      }
+    });
+    const gradeScoreDict = {};
+    userFromGradeDescSorted.map((r, idx) => {
+      userIdsSet.add(r);
+      gradeScoreDict[r] = userFromGradeDescSorted.length - idx;
+    });
+    const contactOnAppRandomDict = {};
+    contactsOnAppRandom.map((r, idx) => {
+      userIdsSet.add(r);
+      contactOnAppRandomDict[r] = contactsOnAppRandom.length - idx;
+    });
+
+    const totalUserids = [...userIdsSet];
+
+    const result: { user_id: number; score: number }[] = [];
+
+    // fof - 2
+    // u2u -> 3
+    // grade -> 0.5 * (org_grade_score)
+    // contact -> 1.2
+
+    const exclude_user_list_dict = {};
+    exclude_user_list.map((r) => {
+      exclude_user_list_dict[r] = 1;
+    });
+
+    for (let i = 0; i < totalUserids.length; i++) {
+      // @ts-ignore
+      const userId: number = totalUserids[i];
+
+      if (exclude_user_list_dict[userId]) {
+        continue;
+      }
+      let fofScore = 1;
+      let u2uScore = 1;
+      let gradeScore = 1;
+      let contactScore = 1;
+
+      if (fofDict[userId]) {
+        fofScore = 2;
+      }
+
+      if (u2udataDict[userId]) {
+        u2uScore = 3;
+      }
+
+      if (gradeScoreDict[userId]) {
+        gradeScore = gradeScoreDict[userId] * 0.5;
+      }
+
+      if (contactOnAppRandomDict) {
+        contactScore = 1.2;
+      }
+
+      const score =
+        Math.random() * (fofScore * u2uScore * gradeScore * contactScore);
+
+      const finalScore = score > 1 ? Math.log(score) : score;
+
+      result.push({
+        user_id: userId,
+        score: finalScore,
+      });
+    }
+
+    return result
+      .sort((a, b) => b.score - a.score)
+      .splice(0, paginationTotalResult)
+      .map((r) => r.user_id);
   }
 }

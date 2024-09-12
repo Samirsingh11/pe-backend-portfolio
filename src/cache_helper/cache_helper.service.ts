@@ -178,9 +178,12 @@ export class CacheHelperService implements OnModuleInit {
   public pendingQuestionsList = 'pending_questions_list_';
   public instiSearchList = 'insti_search_list_';
   public top_yaps = 'top_yaps_';
-  public lastActivityFetchTime = 'last_activity_fetch_time-';
+  public lastActivityFetchTimeKey = 'last_activity_fetch_time-';
+  public lastInboxFetchTimeKey = 'last_inbox_fetch_time-';
   public invitesPagination = 'invites_pagination_';
   public profileScreenSuggestionPagination = 'profile_screen_pagination-';
+  public profileScreenSuggestionNumberPagination =
+    'profile_screen_pagination_number-';
   public hideProfileSuggestions = 'hideProfileSuggestions_';
   public processingTransaction = 'processing_transaction_';
   public blockedRelationsPagination = 'blocked_relations_pagination_';

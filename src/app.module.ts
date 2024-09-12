@@ -51,6 +51,7 @@ import { KeyVaultModule } from './utils/key_vault/key_vault.module';
 import { KeyVaultController } from './utils/key_vault/key_vault.controller';
 import { SlackHelperModule } from './slack_helper/slack_helper.module';
 import { ConstantsModule } from './constants/constants.module';
+import { LoggerMiddleware } from './middlewares/logger_middleware';
 
 let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
 
@@ -61,15 +62,14 @@ console.log(
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([KeyVault]),
     LoggerModule.forRoot({
-      type:
-        configService.getValue('ENV') === 'dev' ? 'Debug' : 'Gcp-Cloud-Logs',
+      type: 'Gcp-Cloud-Logs',
       level: 'debug',
-      log_name: 'abc',
+      log_name: configService.getValue('GCP_NETWORK_STREAM_NAME'),
       rootPath: __filename,
       printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
     }),
+    TypeOrmModule.forFeature([KeyVault]),
     AuthModule,
     UserModule,
     VerificaitonModule,
@@ -161,6 +161,6 @@ console.log(
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CryptoMiddleware).forRoutes('*');
+    consumer.apply(CryptoMiddleware, LoggerMiddleware).forRoutes('*');
   }
 }

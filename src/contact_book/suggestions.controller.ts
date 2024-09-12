@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Post, Request } from '@nestjs/common';
 import { ContactBookService } from './contact_book.service';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
@@ -15,18 +15,28 @@ export class suggestionsController {
   constructor(private readonly contactBookService: ContactBookService) {}
 
   @Post('add_friends')
-  suggestions(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.contactBookService.inAppSuggestions(jwtDecoded.user_id);
+  suggestions(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Request() req,
+  ) {
+    return this.contactBookService.inAppSuggestions(
+      jwtDecoded.user_id,
+      undefined,
+      undefined,
+      req,
+    );
   }
 
   @Post('add_friends/pagination')
   suggestionsPagination(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() suggestionsPaginationDto: SuggestionsPaginationDto,
+    @Request() req,
   ) {
     return this.contactBookService.inAppSuggestionsPagination(
       jwtDecoded,
       suggestionsPaginationDto,
+      req,
     );
   }
 

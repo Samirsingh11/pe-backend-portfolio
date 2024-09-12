@@ -34,6 +34,12 @@ export class PhoneNumber {
   last_activity_fetch_time?: Date;
 
   @Column({ nullable: true, default: null })
+  last_inbox_fetch_time?: Date;
+
+  @Column({ nullable: true, default: null })
+  last_delete_time?: Date;
+
+  @Column({ nullable: true, default: null })
   invite_count?: number;
 
   @OneToMany(

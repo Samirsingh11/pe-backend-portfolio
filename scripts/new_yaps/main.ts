@@ -1,4 +1,4 @@
-import { DataSource, DriverPackageNotInstalledError } from 'typeorm';
+import { DataSource } from 'typeorm';
 import { Redis } from 'ioredis';
 import {
   Client as ElasticsearchClient,
@@ -79,12 +79,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -1463,7 +1465,7 @@ class App {
       RelationsStatusEnum.got_blocked,
       RelationsStatusEnum.has_blocked,
     ]);
-    const exclude = await this.getnumberIdtoUserId(blockedUsers);
+    const exclude = await this.getnumberIdFromUserId(blockedUsers);
 
     exclude_user_ids.push(...blockedUsers);
 
@@ -1881,7 +1883,7 @@ class App {
 
     return numbers_ids;
   }
-  async getnumberIdtoUserId(user_ids: number[]) {
+  async getnumberIdFromUserId(user_ids: number[]) {
     let promises = [];
 
     user_ids.map((r) => {

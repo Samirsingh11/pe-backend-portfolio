@@ -54,6 +54,8 @@ import { InstitutionTypeEnum } from '../institution/enums/institution_type.enum'
 import { gradualDecayPercentage } from '../utils/gradual_decay_percentage';
 import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 import { oneDayMilis } from '../utils/expiry_time.util';
+import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
+import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
 
 const randomTypeDataTtl = 24 * 60 * 60 * 1000;
 
@@ -123,6 +125,7 @@ export enum selectedFromCategoryEnum {
   newOrRandom = 'newOrRandom',
   personalized = 'personalized',
   targeted = 'targeted',
+  product_user = 'product_user',
 }
 
 export const measure: {
@@ -135,12 +138,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -158,6 +163,9 @@ export class QuestionsService {
 
     @Inject(forwardRef(() => ContactBookService))
     private readonly contactBookService: ContactBookService,
+
+    @Inject(forwardRef(() => UserProductRelationsService))
+    private readonly userProductRelationsService: UserProductRelationsService,
 
     @Inject(forwardRef(() => UserService))
     private readonly userService: UserService,
@@ -190,7 +198,9 @@ export class QuestionsService {
   async attemptQuestion(
     attemptQuestionDto: AttemptQuestionDto,
     user_id: number,
+    req: any,
   ) {
+    await redDotHeadersHandler(user_id, this.searchService, req);
     const { activity_id, option_id } = attemptQuestionDto;
 
     let nextPollIn;
@@ -266,7 +276,8 @@ export class QuestionsService {
           UPDATE
             user_master
           set
-            invite_hint_revealed_count = COALESCE(user_master.invite_hint_revealed_count,0) + 1
+            invite_hint_revealed_count = COALESCE(user_master.invite_hint_revealed_count,0) + 1,
+            num_of_flames=COALESCE(user_master.num_of_flames,0) + 1
           where
             user_master.phone_number_id = (
               select
@@ -400,6 +411,15 @@ export class QuestionsService {
             [user_id],
           )
         )[0]?.next_polls_in;
+        await this.userProductRelationsService.alotProductInTransaction(
+          16,
+          user_id,
+          null,
+          null,
+          false,
+          qq,
+          new Date(),
+        );
       }
       if (result.other_user_pn_id) {
         const document = {
@@ -938,7 +958,11 @@ where
     return { user_ids, contact_ids, influencer_ids };
   }
 
-  async getPreviosSuggestedNumbers(user_id: number, is_new_user = false) {
+  async getPreviosSuggestedNumbers(
+    user_id: number,
+    is_new_user = false,
+    withoutTimeBoost = false,
+  ) {
     // score format epoch upto minutes (8 digits) + frequency
     const prevSuggestedNumbersKey = 'prev_show_users' + user_id;
 
@@ -972,7 +996,7 @@ where
       if (is_new_user) {
         compareWithDiff = newUserOptionTtlMaxMinutes;
       }
-      if (diff < compareWithDiff) {
+      if (diff < compareWithDiff && !withoutTimeBoost) {
         // * gradual slope added
         freq += 20 * gradualDecayPercentage(diff, compareWithDiff);
       }
@@ -1001,7 +1025,11 @@ where
     );
 
     // score format epoch upto minutes (8 digits) + frequency
-    const prevUsers = await this.getPreviosSuggestedNumbers(user_id);
+    const prevUsers = await this.getPreviosSuggestedNumbers(
+      user_id,
+      undefined,
+      true,
+    );
 
     const userToFreqDict = {};
     prevUsers.map((r) => {
@@ -1040,7 +1068,9 @@ where
     activity_id: number,
     user_id: number,
     is_new_user: boolean,
+    req: any,
   ) {
+    await redDotHeadersHandler(user_id, this.searchService, req);
     await this.checkActivityKeyExists(user_id);
     const valid = await this.cacheHelperService.sisMember(
       this.cacheHelperService.pendingQuestionsList + user_id,
@@ -1194,9 +1224,8 @@ where
     });
 
     if (excludeUserIds.length) {
-      const numberIdsFromUsersIds = await this.userService.getnumberIdtoUserId(
-        excludeUserIds,
-      );
+      const numberIdsFromUsersIds =
+        await this.userService.getnumberIdFromUserId(excludeUserIds);
 
       excludeUserIds.map((r) => {
         if (numberIdsFromUsersIds[r]) {
@@ -1219,8 +1248,8 @@ where
       excludeNumberIds,
       excludeUserIds,
       prevSuggestedUsers,
-      0,
-      0,
+      nextRange,
+      Math.floor(Math.random() * 2),
       true,
     );
 
@@ -1485,6 +1514,7 @@ where
     return { newNumbersIds, userIds };
   }
 
+  // TODO for special question keep that option
   async recreateOptions(
     questions: {
       id?: number;
@@ -1501,6 +1531,7 @@ where
     exclude_user_list = [],
     exclude_number_list = [],
     lowPotentialNumbers = [],
+    toKeepOptionsQuestionIdToUsersId = {},
   ) {
     const newPrevSuggestedUsers = [];
     const newPrevSuggestedUserScores = [];
@@ -1546,9 +1577,39 @@ where
         exclude_number_list,
         exclude_user_list,
         lowPotentialNumbers,
-        0,
-        i,
+        que.curr_slot - 1, // curr slot is 1,2,3, shuffle is 0,1,2,3
+        Math.floor(Math.random() * 2),
       );
+
+      if (toKeepOptionsQuestionIdToUsersId[que.id]) {
+        const data = await this.questionsRepo.query(
+          `
+        select
+          um.phone_number_id
+        from
+          user_master um
+        where
+          um.id = $1
+          and um.is_banned is not true
+          and um.is_deactivated is not true
+          `,
+          [toKeepOptionsQuestionIdToUsersId[que.id]],
+        );
+
+        if (data[0].phone_number_id) {
+          optionIds = [
+            {
+              id: data[0].phone_number_id,
+              key_category: null,
+              selected_from_category_type:
+                selectedFromCategoryEnum.product_user,
+            },
+            ...optionIds,
+          ];
+        }
+      }
+
+      optionIds = optionIds.splice(0, 4);
 
       newPrevSuggestedUsers.push(...optionIds.map((r) => r.id.toString()));
       newPrevSuggestedUserScores.push(
@@ -1738,7 +1799,9 @@ where
     return questionIdToOptionsMap;
   }
 
-  async getPollsNew(jwtDecoded: jwtResponseInterface) {
+  async getPollsNew(jwtDecoded: jwtResponseInterface, req: any) {
+    await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
+
     const colors = [
       '#1AD3FF',
       '#C87FFF',
@@ -1751,6 +1814,7 @@ where
     const user = await this.userService.findSelfUser(jwtDecoded.user_id);
 
     const last_poll_time = user.next_polls_in;
+    // TODO: can be converted to time spent threshold
     const newUser =
       new Date(user.creation_datetime).getTime() - new Date().getTime() >
       newUserTime;
@@ -1793,6 +1857,7 @@ where
         question_category_id: number;
         question_subcategory_id: number;
         cat_val: string;
+        selected_from_type: selectedFromCategoryEnum;
         sub_cat_val: string;
       }[] = await this.questionsRepo.query(
         `
@@ -1806,6 +1871,7 @@ where
         ab.influencer_id,
         ab.order,
         ab.option_type,
+        ab.selected_from_type,
         qq.prompt,
         qq.emoji,
         qq.image_url,
@@ -1827,6 +1893,8 @@ where
         `,
         unAttemptedIds.map((r) => +r),
       );
+
+      let questionIdToTargetUserId = {};
 
       let to_return: {
         total_q: number;
@@ -1921,6 +1989,13 @@ where
         };
 
         if (
+          que.shuffle_count == null &&
+          que.selected_from_type == selectedFromCategoryEnum.product_user
+        ) {
+          questionIdToTargetUserId[que.id] = que.selected_from_type;
+        }
+
+        if (
           new Date().getTime() -
             new Date(que.last_option_recreated_time).getTime() >
           (newUser
@@ -1935,8 +2010,6 @@ where
             sub_cat_val: que.sub_cat_val,
             curr_slot: questionSeriesSlot(que.shuffle_count),
           });
-
-          continue;
         }
         unAttemptedQuestionsDict[que.id] = {
           ...(unAttemptedQuestionsDict[que.id] || {}),
@@ -1965,15 +2038,15 @@ where
             }
             let max = questionSeriesSlot(que.shuffle_count) * 4;
 
-            unAttemptedQuestionsDict[que.id].options[
-              (que.order - (max - 3)) % 4
-            ] = {
-              id: que.option_id,
-              referrer_id: que.user_id || que.contact_id || que.influencer_id,
-              type: que.option_type,
-            };
-
-            activityIdToOptionIdDict[que.id][toCheckWithId] = 1;
+            const index = (que.order - (max - 3)) % 4;
+            if (index >= 0) {
+              unAttemptedQuestionsDict[que.id].options[index] = {
+                id: que.option_id,
+                referrer_id: que.user_id || que.contact_id || que.influencer_id,
+                type: que.option_type,
+              };
+              activityIdToOptionIdDict[que.id][toCheckWithId] = 1;
+            }
 
             switch (que.option_type) {
               case OptionTypeEnum.friend:
@@ -2031,7 +2104,7 @@ where
       let recreateOptionsMap = {};
 
       if (recreteOptionsActivityIds.length) {
-        const numberIdsMap = await this.userService.getnumberIdtoUserId(
+        const numberIdsMap = await this.userService.getnumberIdFromUserId(
           currentExcludeListsMap.user_ids,
         );
         let allNumbersIds = currentExcludeListsMap.number_ids;
@@ -2048,6 +2121,7 @@ where
           currentExcludeListsMap.user_ids,
           allNumbersIds,
           prevSuggestedUsers,
+          questionIdToTargetUserId,
         );
       }
 
@@ -2080,7 +2154,7 @@ where
       -1,
     );
 
-    // TODO: product integration
+    const productQuestionsToUserIdMap = {};
 
     let random_questions: {
       id?: number;
@@ -2097,9 +2171,14 @@ where
       target_user_id?: number;
       upr_id?: number;
     }[] = [];
+    // TODO questions subcategory distribution
     const productQuesrtions = await this.getProductQuestions(
       jwtDecoded.user_id,
     );
+
+    productQuesrtions.map((r) => {
+      productQuestionsToUserIdMap[r.prompt] = r.target_user_id;
+    });
 
     random_questions = await this.questionsRepo.query(
       `select
@@ -2217,7 +2296,7 @@ where
         {
           id: question.target_user_id,
           key_category: null,
-          selected_from_category_type: null,
+          selected_from_category_type: selectedFromCategoryEnum.product_user,
         },
         ...optionIds,
       ]
@@ -3518,7 +3597,7 @@ where
       RelationsStatusEnum.got_blocked,
       RelationsStatusEnum.has_blocked,
     ]);
-    const exclude = await this.userService.getnumberIdtoUserId(blockedUsers);
+    const exclude = await this.userService.getnumberIdFromUserId(blockedUsers);
     const excludeUsers = await this.userService.getUserIdsFromNumberIds(
       exclude_number_list,
     );
@@ -3557,9 +3636,11 @@ where
 
     user ??= await this.userService.findSelfUser(user_id);
 
+    // make it using prob
+
     let [personalizedData, globalData, specialPeople, randomOrNewData] =
       await Promise.all([
-        getPersonalized
+        true
           ? this.getPersonalized(
               user_id,
               question_type,
@@ -3571,7 +3652,7 @@ where
               hardExcludeList,
             )
           : [],
-        getGlobal
+        true
           ? this.getGlobal(
               user_id,
               question_type,
@@ -3582,9 +3663,10 @@ where
               low_potential_user,
               user,
               hardExcludeList,
+              is_new_user,
             )
           : [],
-        getSpecialUsers
+        true
           ? this.getSpecialUsers(
               user_id,
               question_sub_type,
@@ -3596,7 +3678,7 @@ where
               hardExcludeList,
             )
           : [],
-        getNewOrRandom
+        true
           ? this.getNewRandomPeople(
               user_id,
               question_sub_type,
@@ -3651,7 +3733,75 @@ where
     // console.log({ specialPeople });
     // console.log({ randomOrNewData });
 
+    // getGlobal
+    // getSpecialUsers
+    // getPersonalized
+    // getNewOrRandom
+
     while (n <= 3 && iterations < 10) {
+      iterations++;
+      if (getGlobal && globalData[n] && !userDict[globalData[n]]) {
+        options.push({
+          id: globalData[n],
+          key_category: null,
+          selected_from_category_type: selectedFromCategoryEnum.global,
+        });
+        userDict[globalData[n]] = 1;
+        if (options.length == 4) {
+          break;
+        }
+      }
+      if (
+        getSpecialUsers &&
+        specialPeople[n]?.number_id &&
+        !userDict[specialPeople[n]?.number_id]
+      ) {
+        options.push({
+          id: specialPeople[n]?.number_id,
+          key_category: specialPeople[n]?.categoryKey,
+          selected_from_category_type: selectedFromCategoryEnum.special,
+        });
+        userDict[specialPeople[n]?.number_id] = 1;
+        if (options.length == 4) {
+          break;
+        }
+      }
+      if (
+        getPersonalized &&
+        personalizedData[n] &&
+        !userDict[personalizedData[n]]
+      ) {
+        options.push({
+          id: personalizedData[n],
+          key_category: null,
+          selected_from_category_type: selectedFromCategoryEnum.personalized,
+        });
+        userDict[personalizedData[n]] = 1;
+        if (options.length == 4) {
+          break;
+        }
+      }
+
+      if (
+        getNewOrRandom &&
+        randomOrNewData[n] &&
+        !userDict[randomOrNewData[n].number_id]
+      ) {
+        options.push({
+          id: randomOrNewData[n].number_id,
+          key_category: randomOrNewData[n]?.categoryKey,
+          selected_from_category_type: selectedFromCategoryEnum.newOrRandom,
+        });
+        userDict[randomOrNewData[n].number_id] = 1;
+        if (options.length == 4) {
+          break;
+        }
+      }
+      ++n;
+    }
+    n = 0;
+    iterations = 0;
+    while (n <= 3 && iterations < 10 && options.length < 4) {
       iterations++;
       if (globalData[n] && !userDict[globalData[n]]) {
         options.push({
@@ -3727,13 +3877,16 @@ where
     const fromButtomHalf = question_idx % 2 == 0 ? false : true;
     let start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
     let end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
-    // TODO: also from other suggested types ?? why
+    // TODO: also from other suggested types ?? similar categories hai toh
 
     let allNumberIds = (
       await this.cacheHelperService.zrange(key, start, end)
     ).map((r) => +r);
 
-    lowPotentialNumbers = [...lowPotentialNumbers, ...exclude_list];
+    // removed exclude list from here as lowpotential list already has lowpotential users in it
+    // waise bhi refresh drips options and new drips me hi kaam ayega, get more options users are excluded only
+    // toh same question me options repeat toh ni honge
+    lowPotentialNumbers = [...lowPotentialNumbers];
 
     // removed excludeList as excluding potential users is not correct
     const intialResult = weightedRandomSelect(
@@ -3742,6 +3895,8 @@ where
       hardExcludeList,
       [],
       options,
+      undefined,
+      true,
     )
       .splice(0, 4)
       .map((r) => +r);
@@ -3765,6 +3920,7 @@ where
       [...exclude_list, ...hardExcludeList],
       options,
       0.92,
+      true,
     )
       .splice(0, 4)
       .map((r) => +r);
@@ -3785,10 +3941,18 @@ where
 
     keys.push(defKey);
 
-    const genders = [GenderEnum.female, GenderEnum.male];
+    const genders = [user.gender];
+    [GenderEnum.female, GenderEnum.male, GenderEnum.nonbinary].map((r) => {
+      if (!genders.includes(r)) {
+        genders.push(r);
+      }
+    });
 
-    // TODO: similar categories extenstions too
-    ['gender', 'grade'].map((r) => {
+    [
+      // TODO: similar categories extenstions too
+      'gender',
+      'grade',
+    ].map((r) => {
       if (r == 'gender') {
         genders.map((r, idx) => {
           const fKey = [user.curr_pol.institution.id, question_subtype];
@@ -3834,21 +3998,22 @@ where
     question_type: string,
     question_subtype: string,
     contact_ids: number[],
-    total_options = 4,
+    total_options = 8,
     excludeList: number[],
     lowPotentialNumbers: number[],
     user?: User,
     hardExcludeList = [],
+    is_new_user = false,
   ): Promise<number[]> {
     // crush and flirt global?
-    const crushAndFlirtGlobal = await this.cacheHelperService.redisFetch(
-      'cfGlobal',
+    const noCrushAndFlirtGlobal = await this.cacheHelperService.redisFetch(
+      'cfGlobalNo',
     );
-    if (['crush', 'flirt'].includes(question_type) && !crushAndFlirtGlobal) {
+    if (['crush', 'flirt'].includes(question_type) && noCrushAndFlirtGlobal) {
       return [];
     }
 
-    lowPotentialNumbers = [...lowPotentialNumbers, ...excludeList];
+    lowPotentialNumbers = [...lowPotentialNumbers];
     // excluding list so that user who have to be repeacted gets repeated
     excludeList = [];
 
@@ -3863,6 +4028,7 @@ where
       total_options,
       hardExcludeList,
       lowPotentialNumbers,
+      is_new_user,
     );
 
     return esResult;

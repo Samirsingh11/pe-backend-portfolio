@@ -113,6 +113,7 @@ export const ActivityDocument = {
   },
   mappings: {
     properties: {
+      // make sure it's handling
       selected_user_id: {
         type: 'keyword',
       },

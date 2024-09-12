@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Request,
 } from '@nestjs/common';
 import { QuestionsService } from './questions.service';
 import {
@@ -23,9 +24,10 @@ import { randomRangeSleep } from '../utils/sleep.util';
 export class QuestionsController {
   constructor(private readonly questionsService: QuestionsService) {}
 
+  // friends data
   @Get()
-  getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.questionsService.getPollsNew(jwtDecoded);
+  getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface, @Request() req) {
+    return this.questionsService.getPollsNew(jwtDecoded, req);
   }
 
   @Post('share')
@@ -33,26 +35,32 @@ export class QuestionsController {
     await randomRangeSleep(10, 5);
   }
 
+  // friends data
   @Post('options')
   getOptions(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() moreOptionsDto: MoreOptionsDto,
+    @Request() req,
   ) {
     return this.questionsService.getMoreOptions(
       moreOptionsDto.activity_id,
       jwtDecoded.user_id,
       jwtDecoded.is_new_user,
+      req,
     );
   }
 
+  // friends data
   @Post('attempt')
   attemptQuestion(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() attemptQuestionDto: AttemptQuestionDto,
+    @Request() req,
   ) {
     return this.questionsService.attemptQuestion(
       attemptQuestionDto,
       jwtDecoded.user_id,
+      req,
     );
   }
 

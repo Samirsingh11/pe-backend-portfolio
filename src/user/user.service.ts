@@ -380,7 +380,8 @@ export class UserService {
     }
 
     // waitlist fix
-    self_user['from_waitlist'] = false;
+    self_user['from_waitlist'] =
+      self_user?.curr_pol?.institution?.waitlist_launch;
 
     // console.log(self_user.phone_number);
 
@@ -492,6 +493,10 @@ where
         [user_id],
       )
     )[0];
+
+    if (!user) {
+      throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
 
     if (user.is_deactivated && !user.deactivation_time) {
       throw new BadRequestException(ERROR_MESSAGE.deactivated_error);
@@ -644,6 +649,12 @@ where
           INSERT INTO user_master(yob,phone_number_id,creation_datetime) VALUES ($2,(select * from insert_pnr),now()) RETURNING id as um_id
         ),
         insert_pol as (INSERT INTO phase_of_life(grade_status,institution_id,user_id,creation_datetime) VALUES ($3,$4,(select * from insert_user),now()) returning id as pol_id),
+        update_insti_count as (UPDATE
+          institution
+        set
+          number_of_members = institution.number_of_members + 1
+        where
+          id = $4),
         insert_loc as (INSERT INTO location(coordinates,user_id) VALUES (ST_SetSRID(ST_MakePoint($5, $6), 4326),(select * from insert_user)) returning id as loc_id),
         sel_data as (select name from institution where id=$4)
   
@@ -668,6 +679,14 @@ where
           ],
         );
       });
+      await this.searchService
+        .updateEsNumber(
+          institution_id.toString(),
+          ['number_of_members'],
+          ElasticSearchEnumValues.insti_idx,
+          [1],
+        )
+        .catch((e) => console.log({ e }));
     } catch (e) {
       if (e.code == 23505) {
         throw new BadRequestException(
@@ -1046,7 +1065,6 @@ FROM
           )})
           and um.is_deactivated is not true
           and um.is_banned is not true
-          and um.has_not_seen_onboarding_screen is not true
           `,
         toFetchFromDb,
       );
@@ -1069,7 +1087,7 @@ FROM
     return toReturnMap;
   }
 
-  async getnumberIdtoUserId(user_ids: number[]) {
+  async getnumberIdFromUserId(user_ids: number[]) {
     let promises = [];
 
     user_ids.map((r) => {

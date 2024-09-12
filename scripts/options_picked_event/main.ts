@@ -297,10 +297,13 @@ class App {
         });
 
         try {
-          const response = await this.esClient.bulk(
-            { body: bulkOps },
-            { maxRetries: 10, ignore: [404] },
-          );
+          console.log({ bulkOps });
+          if (bulkOps.length) {
+            const response = await this.esClient.bulk(
+              { body: bulkOps },
+              { maxRetries: 10, ignore: [404] },
+            );
+          }
         } catch (e) {
           throw e;
         }

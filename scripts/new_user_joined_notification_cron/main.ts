@@ -44,19 +44,15 @@ export const notificationDataHandler = {
     return { title, body };
   },
 
-  someoneJoined: (first_name: string, insti_str: string) => {
-    const normalizedNotifTitle = `{0} from "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }" just joined the squad on Yap! 🚀`;
-    const title = `${first_name} from "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }" just joined the squad on Yap! 🚀`;
-    const body = `Welcome them with some love! 💫`;
+  someoneJoined: (first_name: string) => {
+    const normalizedNotifTitle = `{0} has joined yap`;
+    const title = `${first_name} has joined yap`;
+    const body = `welcome them with some love! 🥳`;
 
     return { title, normalizedNotifTitle, body };
   },
 
-  threePeopleJoined: (names: string[], insti_str: string) => {
+  threePeopleJoined: (names: string[], insti_type: string) => {
     let title = ``;
     let normalizedNotifTitle = ``;
     names.map((r, idx) => {
@@ -74,12 +70,8 @@ export const notificationDataHandler = {
       }
     });
 
-    title += `has joined "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }"`;
-    normalizedNotifTitle += `has joined "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }"`;
+    title += `has joined your ${insti_type} 😍`;
+    normalizedNotifTitle += `has joined your ${insti_type} 😍`;
     let body = '';
 
     return { title, normalizedNotifTitle, body };
@@ -136,12 +128,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -502,7 +496,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -617,13 +611,6 @@ class App {
       event_key,
     ];
     if (event_name != 'device_local_events') {
-      console.log(
-        { event_name },
-        { event_key },
-        { singleDataKey },
-        { event_data_obj },
-        { json_format: stringifyWithFunction(event_data_obj) },
-      );
     }
     await this.redisClient.set(
       singleDataKey,
@@ -633,7 +620,6 @@ class App {
   }
 
   createFuncToExec = (r: any, singleNotif: any, currUser: any) => {
-    console.log('creating');
     return async (manager: any, redisClient: any, esClient: any) => {
       const getTopThreeMutualsDesc = [r.id]; // Pre-set value
 
@@ -734,7 +720,7 @@ class App {
 
       const launchedInstitutions = await this.dataSource.query(`
         select
-          ii.id,ii.name
+          ii.id,ii.name,ii.type
         from
           institution ii
         where
@@ -746,6 +732,7 @@ class App {
       for (let i = 0; i < launchedInstitutions.length; i++) {
         const currInstiId = launchedInstitutions[i].id;
         const currInstiName = launchedInstitutions[i].name;
+        const currInstiType = launchedInstitutions[i].type;
         const newUsers: {
           id: number;
           first_name: string;
@@ -787,7 +774,6 @@ class App {
               if (r.id !== currUser.id) {
                 const singleNotif = notificationDataHandler.someoneJoined(
                   r.first_name,
-                  currInstiName,
                 );
 
                 const funcToExec = this.createFuncToExec(
@@ -831,9 +817,12 @@ class App {
                 currUser.id,
                 newUsers.map((r) => r.id),
               );
+              newUsers.map((r) => {
+                idToNameDict[r.id] = r.first_name;
+              });
               const notif = notificationDataHandler.threePeopleJoined(
                 getTopThreeMutualsDesc.map((r) => idToNameDict[r]),
-                currInstiName,
+                currInstiType,
               );
 
               // Scoped variables inside funcToExec for top mutuals notifications
@@ -841,7 +830,7 @@ class App {
                 const params = [
                   notif.normalizedNotifTitle,
                   currUser.id,
-                  ...getTopThreeMutualsDesc,
+                  ...newUsers.map((r) => r.id),
                 ];
 
                 const queryResponse = (
@@ -992,9 +981,14 @@ class App {
         (a, b) => b['doc_count'] - a['doc_count'],
       );
 
+    const otherUserIdsDict = {};
+    other_user_ids.map((r) => {
+      otherUserIdsDict[r] = 1;
+    });
+
     const doneDict = {};
     esResponse.aggregations['mutuals_count']['buckets'].map((r) => {
-      if (!doneDict[r.key]) {
+      if (!doneDict[r.key] && otherUserIdsDict[r]) {
         doneDict[r.key] = 1;
         result.push(r.key);
       }
@@ -1904,11 +1898,13 @@ WHERE
             userFeatures[r.for_number_id] = [];
 
             features?.map((feature: any, idx: string | number) => {
-              userFeatures[r.for_number_id].push({
-                name: feature,
-                count: counts[idx],
-                expire: expries[idx],
-              });
+              if (feature) {
+                userFeatures[r.for_number_id].push({
+                  name: feature,
+                  count: counts[idx],
+                  expire: expries[idx],
+                });
+              }
             });
           }
         },
@@ -1994,7 +1990,7 @@ WHERE
             for_pn_id: r,
             user_id: userData[r].um_id,
             institution_id: userData[r]?.institution_id || tempInstitutionId,
-            features: userFeatures[r] || [],
+            features: userFeatures[r]?.filter((r) => !r) || [],
             total_invites: userData[r]?.has_been_invited_count || 0,
             total_invited: userData[r]?.invite_count ?? 0,
             creation_datetime: userData[r]?.creation_datetime,

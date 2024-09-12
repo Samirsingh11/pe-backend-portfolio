@@ -15,32 +15,28 @@ export const notificationDataHandler = {
         ? 'a guy'
         : 'a girl';
 
-    const title = `${genderText} from "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }" said THIS about you! 👀`;
+    const title = `${genderText} just dropped a yap about you! 💬`;
     const body = `Check it out now! 🔥`;
 
     return { title, body };
   },
 
   someoneJoined: (first_name: string, insti_str: string) => {
-    const title = `${first_name} from "${insti_str.slice(0, 12)}${
-      insti_str.length > 12 ? '...' : ''
-    }" just joined the squad on Yap! 🚀`;
-    const body = `Welcome them with some love! 💫`;
+    const title = `${first_name} has joined yap`;
+    const body = `welcome them with some love! 🥳`;
 
     return { title, body };
   },
 
   sendYapDirectly: (first_name: string) => {
-    const title = `Boom! Your Yap was sent to ${first_name} 🎯`;
-    const body = 'Keep the vibes going!';
+    const title = `your Yap was sent to ${first_name}`;
+    const body = 'stay tuned for what happens next 😳';
 
     return { title, body };
   },
 
   questionAddedToReciverPoll: (first_name: string) => {
-    const title = `Your question just made it to ${first_name}'s polls 💡`;
+    const title = `your question just made it to ${first_name}'s polls 💡`;
     const body = `Now let's see what they say! 🧐`;
 
     return { title, body };
@@ -48,7 +44,21 @@ export const notificationDataHandler = {
 
   nextSetOfPollsUnlocked: () => {
     const title = `You've unlocked the next wave of polls 🌊`;
-    const body = `Get in there and share your takes!`;
+    const body = `get in there, now`;
+
+    return { title, body };
+  },
+
+  sendRequest: () => {
+    const title = `you've caught someone's attention! 🙈`;
+    const body = `check your friend request 💌`;
+
+    return { title, body };
+  },
+
+  acceptRequest: () => {
+    const title = `they accepted your friend request!!!`;
+    const body = `open to see who`;
 
     return { title, body };
   },

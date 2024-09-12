@@ -18,8 +18,10 @@ export class CryptoMiddleware implements NestMiddleware {
 
   async use(req: Request, res: Response, next: NextFunction) {
     const exemptRoutes = ['/rs'];
+    // console.log(`handling enc/desc: ${req.path}`);
 
     if (exemptRoutes.includes(req.path)) {
+      console.log('doing next', { path: req.path });
       return next();
     }
     const auth = req.get('authorization')?.replace('Bearer', '').trim();
@@ -37,6 +39,7 @@ export class CryptoMiddleware implements NestMiddleware {
         );
         req.body = JSON.parse(decryptedData);
       } catch (e) {
+        console.log(`error,${e}`);
         res.setHeader('rs', 'true');
         throw e;
       }

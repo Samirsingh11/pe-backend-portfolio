@@ -45,12 +45,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -371,7 +373,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -858,7 +860,7 @@ class App {
     ) {
       Object.keys(this.categories).map((r) => {
         if (this.categories[r] != 'general') {
-          mainCategoriesToScoreMap[r] = 1;
+          mainCategoriesToScoreMap[r] = 5;
         }
       });
     }
@@ -1352,11 +1354,13 @@ WHERE
             userFeatures[r.for_number_id] = [];
 
             features?.map((feature: any, idx: string | number) => {
-              userFeatures[r.for_number_id].push({
-                name: feature,
-                count: counts[idx],
-                expire: expries[idx],
-              });
+              if (feature) {
+                userFeatures[r.for_number_id].push({
+                  name: feature,
+                  count: counts[idx],
+                  expire: expries[idx],
+                });
+              }
             });
           }
         },
@@ -1442,7 +1446,7 @@ WHERE
             for_pn_id: r,
             user_id: userData[r].um_id,
             institution_id: userData[r]?.institution_id || tempInstitutionId,
-            features: userFeatures[r] || [],
+            features: userFeatures[r]?.filter((r) => !r) || [],
             total_invites: userData[r]?.has_been_invited_count || 0,
             total_invited: userData[r]?.invite_count ?? 0,
             creation_datetime: userData[r]?.creation_datetime,

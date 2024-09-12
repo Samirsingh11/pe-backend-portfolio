@@ -25,6 +25,8 @@ async function initializeConfig() {
   }
 }
 
+const tempChanceRotationTime = 6 * 60 * 60 * 1000;
+
 const execAsync = promisify(exec);
 
 export const randomRangeSleep = async (max: number, min: number) => {
@@ -45,12 +47,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -476,6 +480,15 @@ class App {
         },
       });
 
+      const numberIdToCategoryDict = {};
+      prevUsers.hits.hits.map((r) => {
+        if (!numberIdToCategoryDict[r._source['number_id']]) {
+          numberIdToCategoryDict[r._source['number_id']] = {};
+        }
+        numberIdToCategoryDict[r._source['number_id']][r._source['category']] =
+          // @ts-ignore
+          r._source.id;
+      });
       const prevData = {};
       prevUsers.hits.hits.map((r) => {
         prevData[r._source['number_id']] = r._source;
@@ -522,7 +535,7 @@ class App {
           );
 
           if (!singleData.sub_cat_val) {
-            if (emptyDoneFor[data.for_pn_id]) {
+            if (emptyDoneFor[data.for_pn_id] || !data.institution_id) {
               continue;
             }
             emptyDoneFor[data.for_pn_id] = true;
@@ -544,9 +557,8 @@ class App {
           // rotate total picked
           if (
             prevData[data.for_pn_id]?.last_temp_chances_update_at &&
-            new Date(prevData[data.for_pn_id]?.last_temp_chances_update_at) >
-              new Date(new Date().getTime() - 30 * 60 * 1000) &&
-            totalPicked > chances - rotating_chances
+            new Date(prevData[data.for_pn_id]?.last_temp_chances_update_at) <
+              new Date(new Date().getTime() - tempChanceRotationTime)
           ) {
             totalPicked -= Math.min(
               0,
@@ -558,6 +570,8 @@ class App {
           // console.log({ main_key });
 
           // console.log({ totalPicked, chances });
+
+          delete numberIdToCategory[data.for_pn_id][category];
 
           if (totalPicked > chances) {
             esBulkOperations.push({
@@ -585,7 +599,7 @@ class App {
                     prevData[data.for_pn_id]?.last_temp_chances_update_at &&
                     new Date(
                       prevData[data.for_pn_id]?.last_temp_chances_update_at,
-                    ) > new Date(new Date().getTime() - 30 * 60 * 1000)
+                    ) > new Date(new Date().getTime() - tempChanceRotationTime)
                       ? new Date()
                       : prevData[data.for_pn_id]?.last_temp_chances_update_at,
                 },
@@ -664,6 +678,20 @@ class App {
               });
             }
           }
+        }
+
+        const pendingKeys = Object.keys(numberIdToCategory[data.for_pn_id]);
+        console.log({ pendingKeys });
+        for (let j = 0; j < pendingKeys.length; j++) {
+          const key = pendingKeys[i];
+          Object.keys(numberIdToCategory[key]).map((r) => {
+            esBulkOperations.push({
+              delete: {
+                _index: ElasticSearchEnumValues.special_user_scores_idx,
+                _id: numberIdToCategory[key][r],
+              },
+            });
+          });
         }
       }
 
@@ -1553,11 +1581,13 @@ WHERE
             userFeatures[r.for_number_id] = [];
 
             features?.map((feature: any, idx: string | number) => {
-              userFeatures[r.for_number_id].push({
-                name: feature,
-                count: counts[idx],
-                expire: expries[idx],
-              });
+              if (feature) {
+                userFeatures[r.for_number_id].push({
+                  name: feature,
+                  count: counts[idx],
+                  expire: expries[idx],
+                });
+              }
             });
           }
         },
@@ -1643,7 +1673,7 @@ WHERE
             for_pn_id: r,
             user_id: userData[r].um_id,
             institution_id: userData[r]?.institution_id || tempInstitutionId,
-            features: userFeatures[r] || [],
+            features: userFeatures[r]?.filter((r) => !r) || [],
             total_invites: userData[r]?.has_been_invited_count || 0,
             total_invited: userData[r]?.invite_count ?? 0,
             creation_datetime: userData[r]?.creation_datetime,

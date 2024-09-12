@@ -17,7 +17,15 @@ import { TokenInfo } from '../auth/interfaces/token_info.interface';
 import { Role } from '../auth/decorators/roles/enum/role.enum';
 import { Constants } from '../auth/constants/jwt_constants.constant';
 import { flatJson } from '../utils/flat_json.util';
+import { ConfigService } from '@nestjs/config';
+import { configService } from '../utils/config_service.util';
+const twilio = require('twilio');
+const axios = require('axios');
+const qs = require('querystring');
 
+const accountSid = configService.getValue('ACC_S');
+const authToken = configService.getValue('ACC');
+const client = twilio(accountSid, authToken);
 export interface OtpDataInterface {
   otp?: number;
   retries?: number;
@@ -70,6 +78,40 @@ export class VerificaitonService {
     await this.cacheHelperService.Hincrby(key, 'retries', 1);
   }
 
+  async createMessage(number: string, code: string) {
+    try {
+      const url = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Messages.json`;
+      const config = {
+        auth: {
+          username: accountSid,
+          password: authToken,
+        },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+      };
+
+      const phone_numbers = {};
+
+      if (phone_numbers[number]) {
+        return;
+      }
+
+      // Request body
+      const data = qs.stringify({
+        To: `+1${number}`,
+        From: '00000000000',
+        Body: `your yap verification code is: ${code}`,
+      });
+
+      if (configService.getValue('ENV') == 'prod') {
+        const response = await axios.post(url, data, config);
+      }
+    } catch (e) {
+      console.log({ e });
+    }
+  }
+
   async sendOtp(requestOtp: RequestOtp) {
     const { phone_number, type } = requestOtp;
 
@@ -101,13 +143,12 @@ export class VerificaitonService {
       old_otp.last_send_record.count = old_otp.last_send_record.count + 1;
       old_otp.last_send_record.sent_time = new Date().getTime();
 
-      // resent the same otp and update retries
-
       let time_left =
         minutesToBuffer * 60 * 1000 -
         (new Date().getTime() - old_otp.sent_time);
 
       if (time_left > 0) {
+        await this.createMessage(phone_number.toString(), old_otp['otp']);
         old_otp['retries'] = 0;
         time_left = Math.floor(time_left / 1000);
         await this.cacheHelperService.hset(
@@ -139,11 +180,10 @@ export class VerificaitonService {
       5 * 60,
     );
 
+    if (configService.getValue('ENV') == 'prod')
+      await this.createMessage(phone_number.toString(), new_otp);
+
     return { time_left };
-
-    // time left is basically time left before hitting 5 minutes in seconds
-
-    // send otp
   }
 
   async verifyOtp(verifyOtpDto: VerifyOtpDto) {

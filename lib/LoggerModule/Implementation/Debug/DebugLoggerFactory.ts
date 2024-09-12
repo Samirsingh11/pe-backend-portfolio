@@ -41,25 +41,100 @@ export class DebugLoggerFactory implements LoggerFactory, OnModuleDestroy {
   ) {
     this.rootPath = options.rootPath;
 
+    const customFormat = format.printf(
+      ({ level, message, timestamp, ms, ...metadata }) => {
+        let parsedMessage;
+        try {
+          parsedMessage = JSON.parse(message);
+        } catch (error) {
+          parsedMessage = { message };
+        }
+
+        const colorize = (text: string, color: string) => {
+          const colors = {
+            blue: '\x1b[34m',
+            red: '\x1b[31m',
+            yellow: '\x1b[33m',
+            reset: '\x1b[0m',
+          };
+          return `${colors[color]}${text}${colors.reset}`;
+        };
+
+        const levelColor =
+          level === 'error' ? 'red' : level === 'warn' ? 'yellow' : 'blue';
+
+        let output = `${colorize(`[${level.toUpperCase()}]`, levelColor)} `;
+        output += `${timestamp} ${ms}\n`;
+        output += `📁 ${metadata.loggingFilePath}\n`;
+
+        if (
+          parsedMessage.type &&
+          parsedMessage.method &&
+          parsedMessage.originalUrl
+        ) {
+          output += `📝 ${parsedMessage.type} ${parsedMessage.method} ${parsedMessage.originalUrl}\n`;
+        }
+
+        if (parsedMessage.statusCode) {
+          output += `🔢 Status: ${colorize(
+            parsedMessage.statusCode.toString(),
+            levelColor,
+          )}\n`;
+        }
+
+        if (parsedMessage.resp_time) {
+          output += `⏱️  Response Time: ${parsedMessage.resp_time}\n`;
+        }
+
+        if (parsedMessage.request) {
+          output += '📥 Request:\n';
+          output += `   Headers: ${JSON.stringify(
+            parsedMessage.request.headers,
+            null,
+            2,
+          ).replace(/\n/g, '\n   ')}\n`;
+          output += `   Query: ${JSON.stringify(
+            parsedMessage.request.query,
+            null,
+            2,
+          ).replace(/\n/g, '\n   ')}\n`;
+          output += `   Params: ${JSON.stringify(
+            parsedMessage.request.param,
+            null,
+            2,
+          ).replace(/\n/g, '\n   ')}\n`;
+          output += `   Body: ${JSON.stringify(
+            parsedMessage.request.body,
+            null,
+            2,
+          ).replace(/\n/g, '\n   ')}\n`;
+        }
+
+        if (parsedMessage.response) {
+          output += '📤 Response:\n';
+          output += `   Body: ${JSON.stringify(
+            parsedMessage.response.body,
+            null,
+            2,
+          ).replace(/\n/g, '\n   ')}\n`;
+        }
+
+        return output;
+      },
+    );
+
     this.winstonLogger = createLogger({
       format: format.combine(
-        format.colorize({
-          colors: { info: 'blue', error: 'red', debug: 'yellow' },
-        }),
-        format.timestamp(),
+        format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
         format.ms(),
-        format.simple(),
-        format.prettyPrint(),
-        format.json({ space: 2 }),
+        customFormat,
       ),
       level: options.level,
       transports: [new transports.Console()],
     });
 
-    // fsExtra.ensureDirSync(options.rootPath, {
-    //   mode: 0o2777,
-    // });
-
+    // Uncomment these lines if you want to enable file logging
+    // fsExtra.ensureDirSync(options.rootPath, { mode: 0o2777 });
     // this.winstonLogger.add(
     //   new DailyRotateFile({
     //     datePattern: 'YYYY-MM-DD',

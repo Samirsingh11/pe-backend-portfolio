@@ -15,6 +15,28 @@ import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
 const maxNotifRetries = 10;
+const oneDayMilis = 24 * 60 * 60 * 1000;
+
+export enum RelationsStatusEnum {
+  sent = 'sent',
+  pending = 'pending',
+  approved = 'approved',
+  has_blocked = 'has_blocked',
+  got_blocked = 'got_blocked',
+  was_hidden = 'was_hidden',
+  hid = 'hid',
+}
+
+export enum RelationActionTypeEnum {
+  sent_req = 'sent_req',
+  unsend_req = 'unsend_req',
+  unfriend_req = 'unfriend_req',
+  approve = 'approve',
+  block = 'block',
+  unblock = 'unblock',
+  hide = 'hide',
+  unhide = 'unhide',
+}
 
 initializeConfig();
 async function initializeConfig() {
@@ -45,7 +67,6 @@ export enum GradeStatusEnum {
   GRADE12 = 'grade12',
   OTHERS = 'others',
 }
-
 export const measure: {
   [key: string]: {
     [key: string]: string[];
@@ -56,12 +77,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -185,6 +208,8 @@ type EventDataMapping = {
 };
 
 class App {
+  public lastActivityFetchTimeKey = 'last_activity_fetch_time-';
+  public lastInboxFetchTimeKey = 'last_inbox_fetch_time-';
   appName: string;
   mainForRedis: string;
   healthCheckLastTime: string;
@@ -229,9 +254,9 @@ class App {
   parseWithFunction = (str: string): NotificationEventData => {
     const parsedObj = JSON.parse(str);
 
-    if (parsedObj.funcToExec) {
-      parsedObj.funcToExec = eval(`(${parsedObj.funcToExec})`);
-    }
+    // if (parsedObj.funcToExec) {
+    //   parsedObj.funcToExec = eval(`(${parsedObj.funcToExec})`);
+    // }
 
     return parsedObj;
   };
@@ -268,15 +293,12 @@ class App {
           await this.redisClient.get(singleDataKey),
         );
 
-        console.log({ eventData });
-
         if (eventData) {
           eventData.notification_type ??= 'general';
 
           const notificationData = await this.getNotificationData(
             eventData.user_id,
           );
-          console.log({ notificationData });
 
           let currentRateLimit = null;
           let keyLimitsPrefix = 'normal';
@@ -301,14 +323,12 @@ class App {
               notifRateLimitKey,
             );
             const valuesToAdd = await this.redisClient.ttl(notifRateLimitKey);
-            console.log({ valuesToAdd }, { lastNotifSendData });
 
             if (
               !eventData.bypass_last_notification_send_duration &&
               lastNotifSendData &&
               valuesToAdd != -1
             ) {
-              console.log('bypassing');
               await this.retrySameEvent(
                 lastItem,
                 valuesToAdd * 1000,
@@ -341,9 +361,7 @@ class App {
             }
             try {
               let toContinue = false;
-              console.log({ func: eventData.funcToExec });
               await this.dataSource.manager.transaction(async (qq) => {
-                console.log('excuting');
                 // if (eventData.funcToExec != null) {
                 //   console.log('excuting');
                 //   try {
@@ -353,8 +371,31 @@ class App {
                 //   }
                 // }
 
-                const notif = await admin.messaging().send({
+                // afrd_do // add friend red dot
+                // air_do // activity inbox reload
+                // ara_do // activity activity reload
+
+                const data = await this.getDataForAutoRefetchAndRedDots(
+                  eventData.user_id,
+                  true,
+                  true,
+                );
+
+                const payloadToSend = {};
+                if (data.redDotFriendsScreen != null) {
+                  payloadToSend['afrd_do'] =
+                    data.redDotFriendsScreen?.toString();
+                }
+                if (data.refetchActivity == true) {
+                  payloadToSend['ara_do'] = data.refetchActivity?.toString();
+                }
+                if (data.refetchInbox == true) {
+                  payloadToSend['ara_do'] = data.refetchInbox?.toString();
+                }
+
+                const resp = await admin.messaging().send({
                   token: notificationData.fcm_token,
+                  data: payloadToSend,
                   android: {
                     notification: {
                       title: eventData.title,
@@ -377,18 +418,6 @@ class App {
                     body: eventData.body,
                   },
                 });
-
-                if (notif.failureCount) {
-                  await this.retrySameEvent(
-                    lastItem,
-                    30 * 60 * 1000,
-                    eventData,
-                    singleDataKey,
-                    lastItem,
-                    true,
-                  );
-                  toContinue = true;
-                }
               });
               if (toContinue) {
                 continue;
@@ -616,6 +645,388 @@ class App {
     };
 
     return result;
+  }
+
+  async getDataForAutoRefetchAndRedDots(
+    user_id: number,
+    getActivityRedDotData = false,
+    removeTtls = true,
+  ) {
+    const result = {
+      refetchInbox: undefined,
+      refetchActivity: undefined,
+      redDotFriendsScreen: undefined,
+    };
+
+    const lastActivityInboxRefetchTime = removeTtls
+      ? null
+      : await this.redisClient.get(
+          `last_activity_inbox_refetch_controller_5_seconds_${user_id}`,
+        );
+
+    if (!lastActivityInboxRefetchTime) {
+      const lastActivityFetchTime2MinKey = `last_activity_refetch_controller_2_min_${user_id}`;
+      const activityLastRefetchHandler = removeTtls
+        ? null
+        : await this.redisClient.get(lastActivityFetchTime2MinKey);
+      if (!activityLastRefetchHandler) {
+        let offScreenFetchTime = await this.lastActivityFetchTime(
+          user_id,
+          true,
+          false,
+        );
+        if (!offScreenFetchTime) {
+          const onScreenFetchTime = await this.lastActivityFetchTime(
+            user_id,
+            true,
+            true,
+          );
+          if (onScreenFetchTime)
+            await this.setLastActivityFetchTime(
+              user_id,
+              new Date(onScreenFetchTime),
+              true,
+              false,
+            );
+
+          offScreenFetchTime = onScreenFetchTime;
+        }
+        const count = await this.getNewActivityAndNotificationCount(
+          user_id,
+          offScreenFetchTime ? new Date(offScreenFetchTime).getTime() : 0,
+        );
+
+        result.refetchActivity = count > 0;
+        await this.redisClient.setex(lastActivityFetchTime2MinKey, '1', 2 * 60);
+      }
+
+      // inbox check
+      let inboxFetchTimeOffScreen = await this.lastActivityFetchTime(
+        user_id,
+        false,
+        false,
+      );
+      if (inboxFetchTimeOffScreen) {
+        const inboxFetchTimeOnScreen = await this.lastActivityFetchTime(
+          user_id,
+          false,
+          true,
+        );
+
+        if (inboxFetchTimeOnScreen) {
+          await this.setLastActivityFetchTime(
+            user_id,
+            new Date(inboxFetchTimeOffScreen),
+            false,
+            false,
+          );
+        }
+        inboxFetchTimeOffScreen = inboxFetchTimeOnScreen;
+      }
+
+      // any inbox after this time
+      const toReloadInbox = await this.getNewInboxBoolean(
+        user_id,
+        inboxFetchTimeOffScreen
+          ? new Date(inboxFetchTimeOffScreen).getTime()
+          : 0,
+      );
+
+      result.refetchInbox = toReloadInbox;
+    }
+
+    if (getActivityRedDotData) {
+      const anyPending = await this.getAnyPendingRequestBoolean(user_id);
+      result.redDotFriendsScreen = anyPending;
+    }
+
+    return result;
+  }
+
+  async lastActivityFetchTime(
+    user_id: number,
+    isActivity = true,
+    onScreenFetch = true,
+  ) {
+    const key =
+      (isActivity
+        ? this.lastActivityFetchTimeKey
+        : this.lastInboxFetchTimeKey) +
+      user_id +
+      onScreenFetch;
+    let data = await this.redisClient.get(key);
+
+    if (!data) {
+      const qrData = (
+        await this.dataSource.query(
+          `
+      select
+        last_activity_fetch_time,
+        last_inbox_fetch_time
+      from
+        phone_number pn
+        inner join user_master um on um.phone_number_id = pn.id and um.id=$1
+        `,
+          [user_id],
+        )
+      )[0];
+
+      data = isActivity
+        ? qrData.last_activity_fetch_time
+        : qrData.last_inbox_fetch_time;
+
+      if (!data) {
+        return null;
+      }
+
+      await this.redisClient.setex(
+        key,
+        new Date(data).toISOString(),
+        oneDayMilis / 1000,
+      );
+    }
+
+    if (data) {
+      return new Date(data).getTime();
+    }
+
+    return data;
+  }
+
+  async setLastActivityFetchTime(
+    user_id: number,
+    time: Date,
+    isActivity = true,
+    onScreenFetch = true,
+  ) {
+    const key =
+      (isActivity
+        ? this.lastActivityFetchTimeKey
+        : this.lastInboxFetchTimeKey) +
+      user_id +
+      onScreenFetch;
+
+    await this.redisClient.setex(key, time.toISOString(), oneDayMilis / 1000);
+
+    if (onScreenFetch)
+      await this.dataSource.query(
+        `
+      UPDATE
+        phone_number
+      set
+        ${
+          isActivity ? `last_activity_fetch_time` : `last_inbox_fetch_time`
+        } = $2
+      where
+        id = (
+          select
+            id
+          from
+            user_master um
+          where
+            um.id = $1
+        )
+      `,
+        [user_id, time],
+      );
+  }
+
+  async getAnyPendingRequestBoolean(user_id: number) {
+    const hasData = await this.esClient.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: 1,
+      query: {
+        bool: {
+          filter: [
+            {
+              term: {
+                id: user_id,
+              },
+            },
+            {
+              nested: {
+                path: 'friends',
+                query: {
+                  term: {
+                    'friends.status': RelationsStatusEnum.pending,
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+      _source: false,
+    });
+
+    return hasData.hits.hits.length > 0;
+  }
+
+  async getNewInboxBoolean(user_id: number, afterTime: number) {
+    const hasData = await this.esClient.search({
+      index: ElasticSearchEnumValues.activity_idx,
+      size: 1,
+      body: {
+        query: {
+          bool: {
+            must: [
+              {
+                terms: {
+                  selected_user_id: [user_id],
+                },
+              },
+              {
+                range: {
+                  selected_time: {
+                    gt: afterTime,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    return hasData.hits.hits.length > 0;
+  }
+
+  async getNewActivityAndNotificationCount(
+    user_id: number,
+    last_fetch_time: number,
+  ): Promise<number> {
+    const friends = await this.getDirectRelations(user_id, [
+      RelationsStatusEnum.approved,
+    ]);
+
+    const [activityCount, notificationCount] = await Promise.all([
+      this.esClient.count({
+        index: ElasticSearchEnumValues.activity_idx,
+        body: {
+          query: {
+            bool: {
+              must: [
+                {
+                  terms: {
+                    selected_user_id: friends,
+                  },
+                },
+                {
+                  range: {
+                    selected_time: {
+                      gt: last_fetch_time,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+      this.esClient.count({
+        index: ElasticSearchEnumValues.notif_idx,
+        body: {
+          query: {
+            bool: {
+              must: [
+                {
+                  term: {
+                    for_user_id: user_id,
+                  },
+                },
+                {
+                  range: {
+                    creation_datetime: {
+                      gt: last_fetch_time,
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      }),
+    ]);
+
+    return activityCount.count + notificationCount.count;
+  }
+
+  async getDirectRelations(
+    user_id: number,
+    status: RelationsStatusEnum[],
+    exclude_list = [] as number[],
+    last_updt_time_order?: 'asc' | 'desc' | 'random',
+    size = 15,
+    lowPotentialUsers = [],
+  ): Promise<number[]> {
+    let mustNot = {};
+
+    if (exclude_list.length) {
+      mustNot['must_not'] = [
+        {
+          terms: {
+            id: exclude_list,
+          },
+        },
+      ];
+    }
+
+    const sort = { sort: [] };
+
+    if (last_updt_time_order === 'random') {
+      sort['sort'].push({
+        _script: {
+          type: 'number',
+          script: {
+            lang: 'painless',
+            source: 'Math.random()',
+          },
+          order: 'asc',
+        },
+      });
+    } else if (last_updt_time_order != null) {
+      sort['sort'].push({
+        'friends.last_updt_time': {
+          order: last_updt_time_order,
+        },
+      });
+    }
+
+    const body = await this.esClient.search({
+      index: ElasticSearchEnumValues.relations_idx,
+      size: size,
+      body: {
+        query: {
+          bool: {
+            must: [
+              { term: { id: user_id } },
+              {
+                nested: {
+                  path: 'friends',
+                  query: {
+                    bool: {
+                      must: [{ terms: { 'friends.status': status } }],
+                    },
+                  },
+                  inner_hits: {
+                    _source: ['friends.friend_id'],
+                  },
+                },
+              },
+            ],
+            ...mustNot,
+          },
+        },
+      },
+      ...sort,
+    });
+
+    let friends =
+      body?.hits?.hits[0]?.inner_hits?.friends?.hits?.hits.map(
+        (r) => r?._source?.friend_id,
+      ) || [];
+
+    return friends;
   }
 }
 

@@ -14,7 +14,7 @@ import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
-const decayCronInterval = 30 * 60 * 1000; // for dev only will shift to one hour
+const decayCronInterval = 60 * 60 * 1000; // for dev only will shift to one hour
 const defaultU2uHoursTotalDecay = 12;
 const defaultGlobalHoursTotalDecay = 48;
 
@@ -47,12 +47,14 @@ export const measure: {
     year2: ['year1', 'year3', 'year4'],
     year3: ['year2', 'year4', 'year1'],
     year4: ['year3', 'year2', 'year1'],
+    OTHERS: ['year1', 'year2', 'year3', 'year4'],
   },
   school: {
     grade9: ['grade10', 'grade11'],
     grade10: ['grade9', 'grade11'],
     grade11: ['grade10', 'grade12'],
     grade12: ['grade11', 'grade10'],
+    OTHERS: ['grade9', 'grade10', 'grade11', 'grade12'],
   },
 };
 
@@ -107,7 +109,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });
@@ -182,13 +184,20 @@ class App {
 
       const u2uParams = [];
       const u2uParamsStr = [];
+      let u2un = 0;
+      const u2uSubCatNullParams = [];
+      const u2uSubCatNullParamsStr = [];
+      let u2uSunCatNulln = 0;
       const u2uDeleteKeys = {};
       const u2uSSData = {};
-      let u2un = 0;
+      const u2uSubCatNullSSData = {};
       const globalParams = [];
       const globalParamsStr = [];
-      const globalDeleteKeys = [];
       let globaln = 0;
+      const globalSubCatNullParams = [];
+      const globalSubCatNullParamsStr = [];
+      let globalSunCatNulln = 0;
+      const globalDeleteKeys = [];
       const bulkOperations = [];
 
       const u2uHoursTotalDecay =
@@ -240,29 +249,54 @@ class App {
       // reactivation_chance
 
       u2uData.map((r) => {
-        const newScore = r.score * 0.85;
+        let newScore = r.score * 0.66;
+        newScore = newScore < 0.1 ? 0 : newScore;
         if (r.reactivation_chance <= 3) {
-          u2uParamsStr.push(
-            `($${++u2un}, $${++u2un}, $${++u2un},$${++u2un},$${++u2un},$${++u2un},$${++u2un})`,
-          );
-          const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
-          if (!u2uSSData[key]) {
-            u2uSSData[key] = [];
+          if (r.question_subcategory_id) {
+            u2uParamsStr.push(
+              `($${++u2un}, $${++u2un}, $${++u2un},$${++u2un},$${++u2un},$${++u2un},$${++u2un})`,
+            );
+            const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
+            if (!u2uSSData[key]) {
+              u2uSSData[key] = [];
+            }
+            u2uSSData[key].push(...[newScore, r.to_pn_id]);
+            u2uParams.push(
+              ...[
+                r.user_1_id,
+                r.to_pn_id,
+                r.question_category_id,
+                r.question_subcategory_id,
+                newScore,
+                r.chances > 0 ? r.chances - 1 : 0,
+                r.reactivation_chance == 4
+                  ? r.reactivation_chance - 1
+                  : r.reactivation_chance,
+              ],
+            );
+          } else {
+            u2uSubCatNullParamsStr.push(
+              `($${++u2uSunCatNulln}, $${++u2uSunCatNulln}, $${++u2uSunCatNulln},$${++u2uSunCatNulln},$${++u2uSunCatNulln},$${++u2uSunCatNulln},$${++u2uSunCatNulln})`,
+            );
+            const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
+            if (!u2uSSData[key]) {
+              u2uSSData[key] = [];
+            }
+            u2uSSData[key].push(...[newScore, r.to_pn_id]);
+            u2uSubCatNullParams.push(
+              ...[
+                r.user_1_id,
+                r.to_pn_id,
+                r.question_category_id,
+                r.question_subcategory_id,
+                newScore,
+                r.chances > 0 ? r.chances - 1 : 0,
+                r.reactivation_chance == 4
+                  ? r.reactivation_chance - 1
+                  : r.reactivation_chance,
+              ],
+            );
           }
-          u2uSSData[key].push(...[newScore, r.to_pn_id]);
-          u2uParams.push(
-            ...[
-              r.user_1_id,
-              r.to_pn_id,
-              r.question_category_id,
-              r.question_subcategory_id,
-              newScore,
-              r.chances > 0 ? r.chances - 1 : 0,
-              r.reactivation_chance == 4
-                ? r.reactivation_chance - 1
-                : r.reactivation_chance,
-            ],
-          );
         } else {
           const key = r.user_1_id + (r.sub_cat_val || r.cat_val);
           if (!u2uDeleteKeys[key]) {
@@ -309,25 +343,12 @@ class App {
       // score
       // chances
       // reactivation_chance
-      let keys;
 
       globalData.map((r) => {
         // decay by .33, 1 score will be decayed by 3 attempts
-        const newScore = r.score - 0.33;
+        let newScore = r.score * 0.67;
+        newScore = newScore < 0.1 ? 0 : newScore;
         if (r.reactivation_chance < 3) {
-          globalParamsStr.push(
-            `($${++globaln}, $${++globaln}, $${++globaln},$${++globaln},$${++globaln},$${++globaln},$${++globaln})`,
-          );
-
-          keys = this.createDistanceKey(
-            {
-              gender: r.from_gender,
-              grade_status: r.from_grade,
-              insti_id: r.institution_id,
-              insti_type: r.insti_type,
-            },
-            r.sub_cat,
-          );
           // bulkOperations.push({
           //   upsert: {
           //     doc: {
@@ -358,30 +379,47 @@ class App {
                 count: r.count,
                 on_app_id: r.user_master_id,
               },
-              upsert: {
-                id: r.for_pn_id + r.sub_cat,
-                number_id: r.for_pn_id,
-                category: null, // ! NOTE: category will not be correct for number who are not on app because institution id is null, instituion id is set on es for the user who has selected that phone number for that institution
-                score: newScore,
-                count: r.count,
-                on_app_id: r.user_master_id,
-              },
+              doc_as_upsert: false,
             },
           );
 
-          globalParams.push(
-            ...[
-              r.for_pn_id,
-              r.main_category_id,
-              r.sub_category_id,
-              false,
-              newScore,
-              r.chances > 0 ? r.chances - 1 : 0,
-              r.reactivation_chance == 4
-                ? r.reactivation_chance - 1
-                : r.reactivation_chance,
-            ],
-          );
+          if (r.sub_category_id) {
+            globalParamsStr.push(
+              `($${++globaln}, $${++globaln}, $${++globaln},$${++globaln},$${++globaln},$${++globaln},$${++globaln})`,
+            );
+
+            globalParams.push(
+              ...[
+                r.for_pn_id,
+                r.main_category_id,
+                r.sub_category_id,
+                false,
+                newScore,
+                r.chances > 0 ? r.chances - 1 : 0,
+                r.reactivation_chance == 4
+                  ? r.reactivation_chance - 1
+                  : r.reactivation_chance,
+              ],
+            );
+          } else {
+            globalSubCatNullParamsStr.push(
+              `($${++globalSunCatNulln}, $${++globalSunCatNulln}, $${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln})`,
+            );
+
+            globalSubCatNullParams.push(
+              ...[
+                r.for_pn_id,
+                r.main_category_id,
+                r.sub_category_id,
+                false,
+                newScore,
+                r.chances > 0 ? r.chances - 1 : 0,
+                r.reactivation_chance == 4
+                  ? r.reactivation_chance - 1
+                  : r.reactivation_chance,
+              ],
+            );
+          }
         } else {
           bulkOperations.push({
             delete: {
@@ -419,9 +457,40 @@ class App {
             SET
               score = excluded.score,
               chances = excluded.chances,
-              update_datetime = now()
+              update_datetime = now(),
+              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user2_user_data.inactive END
           `,
             u2uParams,
+          );
+        }
+        if (u2uSubCatNullParams.length) {
+          await qq.query(
+            `
+            INSERT INTO
+              user2_user_data(
+                user_1_id,
+                to_pn_id,
+                question_category_id,
+                question_subcategory_id,
+                score,
+                chances,
+                reactivation_chance
+              )
+            values
+              ${u2uSubCatNullParamsStr.join(',')} on conflict (
+                user_1_id,
+                to_pn_id,
+                question_category_id
+              ) where question_subcategory_id is null
+            DO
+            UPDATE
+            SET
+              score = excluded.score,
+              chances = excluded.chances,
+              update_datetime = now(),
+              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user2_user_data.inactive END
+          `,
+            u2uSubCatNullParams,
           );
         }
 
@@ -449,10 +518,40 @@ class App {
             SET
               score = excluded.score,
               chances = excluded.chances,
-              update_datetime = now()
+              update_datetime = now(),
+              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user_preferred_categories.inactive END
           `,
             globalParams,
           );
+
+        if (globalSubCatNullParams.length) {
+          await qq.query(
+            `
+              INSERT INTO
+                user_preferred_categories(
+                  for_pn_id,
+                  main_category_id,
+                  sub_category_id,
+                  choses,
+                  score,
+                  chances,
+                  reactivation_chance
+                )
+              VALUES
+                ${globalSubCatNullParamsStr.join(
+                  ',',
+                )} on conflict (for_pn_id, main_category_id, choses) where sub_category_id is null
+              DO
+              UPDATE
+              SET
+                score = excluded.score,
+                chances = excluded.chances,
+                update_datetime = now(),
+                inactive = CASE WHEN excluded.score = 0 THEN true ELSE user_preferred_categories.inactive END
+            `,
+            globalSubCatNullParams,
+          );
+        }
         // global es (more chances of failure)
         if (bulkOperations.length)
           await this.esClient.bulk(

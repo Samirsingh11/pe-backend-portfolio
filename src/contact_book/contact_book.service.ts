@@ -41,10 +41,14 @@ import { nameFormatter } from '../utils/name_formatter.util';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
-import { UserTile } from '../user/interfaces/user.interface';
+import {
+  findOtherUserInterface,
+  UserTile,
+} from '../user/interfaces/user.interface';
 import { IsEmail, isEmail } from 'class-validator';
 import { randomRangeSleep } from '../utils/sleep.util';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
+import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -52,6 +56,7 @@ export const inAppSuggestionsTitle = {
   2: ['from school', 'From School'],
   3: ['from contact', 'From Contact'],
   4: ['contacts to invite', 'Invite Friends'],
+  5: ['people you may know'],
 };
 
 export const inviteScreenLength = 10000;
@@ -97,9 +102,15 @@ export class ContactBookService {
 
     // suggestions
 
+    // invite grades
+
+    // we do not have grade so only sort through mutuals
     const resultData = await this.inAppSuggestions(
       jwtDecoded.user_id,
       true,
+      false,
+      undefined,
+      50,
       false,
     );
     let result = {};
@@ -495,8 +506,9 @@ with
             status: defaultStatus,
             profile_pic: user.profile_pic,
             first_name: user.first_name,
-            last_name: user.last_name,
-            subtitle: `${r.mutuals ? `${r.mutuals} mutual friends` : null}`,
+            last_name: user.last_name ?? '',
+            subtitle:
+              r.grade ?? `${r.mutuals ? `${r.mutuals} mutual friends` : ''}`,
             initials: initialsGenerator(user.first_name, user.last_name),
             is_crossable: false,
             gradient_num: 1,
@@ -581,9 +593,23 @@ with
     return result;
   }
 
-  async inAppSuggestions(user_id: number, remove_ci = false, toCache = true) {
+  async inAppSuggestions(
+    user_id: number,
+    remove_ci = false,
+    toCache = true,
+    req?: any,
+    resultsLength = 15,
+    doGradeSorting = true,
+  ) {
+    if (req) {
+      await redDotHeadersHandler(user_id, this.searchService, req);
+    }
+    let getAllRelationsIds = await this.searchService.getAllRelations(user_id);
+
+    getAllRelationsIds = [...getAllRelationsIds, user_id];
     const result: {
       [key: string]: {
+        is_red_dot: boolean;
         max_results: number;
         pagination_result: number;
         page_type: 0 | 1 | 2 | 3 | 4;
@@ -594,15 +620,38 @@ with
 
     let [pending_friends, fof, from_school, from_contact, ci] =
       await Promise.all([
-        this.searchService.getTopPendingFriends(user_id, []),
+        this.searchService.getTopPendingFriends(
+          user_id,
+          getAllRelationsIds,
+          resultsLength,
+        ),
 
-        this.searchService.getFriendsOfFriendsUser(user_id),
+        this.searchService.getFriendsOfFriendsUser(
+          user_id,
+          getAllRelationsIds,
+          resultsLength,
+        ),
 
-        this.searchService.getFromSchool(user_id, []),
+        this.searchService.getFromSchool(
+          user_id,
+          getAllRelationsIds,
+          resultsLength,
+          doGradeSorting,
+        ),
 
-        this.searchService.getFromContact(user_id, [user_id], 'on_app_id'),
+        this.searchService.getFromContact(
+          user_id,
+          getAllRelationsIds,
+          'on_app_id',
+          resultsLength,
+        ),
 
-        this.searchService.getContactsToInvite(user_id, [], 'number'),
+        this.searchService.getContactsToInvite(
+          user_id,
+          getAllRelationsIds,
+          'number',
+          resultsLength,
+        ),
       ]);
 
     let keys = [];
@@ -704,14 +753,27 @@ with
       .join(' ');
   }
 
-  async bunchNumberIdDetailsFormatted(number_ids: number[], user_id: number) {
-    let final_result: { [id: number]: { name: string; ci_id: number } } = {};
+  async bunchNumberIdDetailsFormatted(
+    number_ids: number[],
+    user_id: number,
+    getGradientAndRawNumber = false,
+  ) {
+    let final_result: {
+      [id: number]: {
+        name: string;
+        ci_id: number;
+        gradient_num?: number;
+        raw_number?: number;
+        country_code?: string;
+      };
+    } = {};
     if (!number_ids.length) {
       return final_result;
     }
     const numberDetails = await this.numberIdUserIdToContactDetails(
       number_ids,
       user_id,
+      getGradientAndRawNumber,
     );
 
     let total_set = new Set();
@@ -778,14 +840,27 @@ with
     Object.keys(numberDetails).map((r) => {
       final_result[+r] = {
         ci_id: numberDetails[+r].ci_id,
+        country_code: numberDetails[+r].country_code,
+        gradient_num: numberDetails[+r].gradient_num,
+        raw_number: numberDetails[+r].raw_number,
         name: this.tokenToName(tokensToDataDict, numberDetails[+r].name),
       };
+    });
+
+    Object.keys(final_result).map((r) => {
+      final_result[+r].ci_id = +final_result[+r].ci_id;
+      final_result[+r].gradient_num = +final_result[+r].gradient_num;
+      final_result[+r].raw_number = +final_result[+r].raw_number;
     });
 
     return final_result;
   }
 
-  async numberIdUserIdToContactDetails(number_ids: number[], user_id: number) {
+  async numberIdUserIdToContactDetails(
+    number_ids: number[],
+    user_id: number,
+    getGradientAndRawNumber = false,
+  ) {
     let promises = [];
     number_ids.map((r) => {
       promises.push(
@@ -798,12 +873,22 @@ with
     const redisResult = await Promise.all(promises);
 
     const finalResultDict: {
-      [id: number]: { name: number | BigInt; ci_id: number };
+      [id: number]: {
+        name: number | BigInt;
+        ci_id: number;
+        gradient_num?: number;
+        raw_number?: number;
+        country_code?: string;
+      };
     } = {};
 
     let to_fetch_from_db = [];
     redisResult.map((r, idx) => {
-      if (r && Object.keys(r).length) {
+      if (
+        r &&
+        Object.keys(r).length &&
+        (getGradientAndRawNumber ? r['raw_number'] != null : true)
+      ) {
         finalResultDict[number_ids[idx]] = r;
       } else {
         to_fetch_from_db.push(number_ids[idx]);
@@ -818,11 +903,18 @@ with
         },
         relations: {
           data: true,
+          phone_number: true,
         },
         select: {
           id: true,
           phone_number_id: true,
           data: true,
+          phone_number: {
+            id: true,
+            gradient_number: true,
+            number: true,
+            country_code: true,
+          },
         },
       });
       contacts.map((r) => {
@@ -832,6 +924,9 @@ with
         finalResultDict[r.phone_number_id] = {
           name: row.data || BigInt(row.big_data),
           ci_id: r.id,
+          gradient_num: r.phone_number.gradient_number,
+          raw_number: r.phone_number.number,
+          country_code: r.phone_number.country_code,
         };
       });
 
@@ -867,7 +962,14 @@ with
   async inAppSuggestionsPagination(
     jwtDecoded: jwtResponseInterface,
     suggestionsPaginationDto: SuggestionsPaginationDto,
+    req: any,
   ) {
+    if (req) {
+      await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
+    }
+    const allRelations = await this.searchService.getAllRelations(
+      jwtDecoded.user_id,
+    );
     let result = [];
     let key;
     let pagination_data: {
@@ -889,7 +991,7 @@ with
         data = await this.searchService.getDirectRelations(
           jwtDecoded.user_id,
           [RelationsStatusEnum.pending],
-          pagination_data.prev_ids,
+          [...pagination_data.prev_ids, ...allRelations],
         );
         result = await this.inAppSuggestionsUserObjHandler(
           data,
@@ -906,7 +1008,7 @@ with
         );
         data = await this.searchService.getFriendsOfFriendsUser(
           jwtDecoded.user_id,
-          pagination_data.prev_ids,
+          [...pagination_data.prev_ids, ...allRelations],
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
         break;
@@ -917,10 +1019,10 @@ with
           suggestionsPaginationDto.pagination_key,
           fromSchoolLength,
         );
-        data = await this.searchService.getFromSchool(
-          jwtDecoded.user_id,
-          pagination_data.prev_ids,
-        );
+        data = await this.searchService.getFromSchool(jwtDecoded.user_id, [
+          ...pagination_data.prev_ids,
+          ...allRelations,
+        ]);
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
         break;
       case 3:
@@ -932,7 +1034,7 @@ with
         );
         data = await this.searchService.getFromContact(
           jwtDecoded.user_id,
-          pagination_data.prev_ids,
+          [...pagination_data.prev_ids, ...allRelations],
           'on_app_id',
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'user');
@@ -947,7 +1049,7 @@ with
         );
         data = await this.searchService.getContactsToInvite(
           jwtDecoded.user_id,
-          pagination_data.prev_ids.map((r) => +r),
+          [...pagination_data.prev_ids.map((r) => +r), ...allRelations],
           'number',
         );
         result = await this.inAppSuggestionsUserObjHandler(data, 'number');
@@ -970,15 +1072,75 @@ with
     return result;
   }
 
+  // give high chances to users in u2u for my profile or just friends of friends
+
+  async profileSuggestionSelfUse(
+    user_id: number,
+    exclude_user_list: number[],
+    paginationResult = 15,
+  ) {
+    const allRelations = await this.searchService.getAllRelations(
+      user_id,
+      true,
+    );
+
+    const [u2uUsers, userFromGradeDesc, contactsOnApp] = await Promise.all([
+      this.contactBookRepo.query(
+        `
+        select
+          u2u.to_pn_id as pn_id,
+          SUM(u2u.score) as score,
+          um.id as user_id
+        from
+          user2_user_data u2u
+          left join user_master um on um.phone_number_id=u2u.to_pn_id
+        where
+          u2u.user_1_id = $1
+          and u2u.inactive is not true
+        group by
+          u2u.to_pn_id,um.id
+        `,
+        [user_id],
+      ),
+      this.searchService.getUserGradeDesc(user_id, [
+        ...allRelations,
+        ...exclude_user_list,
+      ]),
+      this.searchService.getRandomContactsUser(
+        user_id,
+        'onApp',
+        1000,
+        exclude_user_list,
+      ),
+    ]);
+
+    // friends of friends
+    return await this.searchService.getSelfUserProfilRecommendationAlgo(
+      user_id,
+      u2uUsers,
+      // as of now putting all relations
+      allRelations,
+      userFromGradeDesc,
+      contactsOnApp.map((r) => r.on_app_id),
+      exclude_user_list,
+      paginationResult,
+    );
+  }
   async profileSuggestion(
     self_user_id: number,
     profileSuggestionsDto: ProfileSuggestionsDto,
   ) {
+    const { pagination_key, other_user_id } = profileSuggestionsDto;
     const key =
-      this.cacheHelperService.profileScreenSuggestionPagination + self_user_id;
+      this.cacheHelperService.profileScreenSuggestionPagination +
+      self_user_id +
+      other_user_id;
+    const keyNumber =
+      this.cacheHelperService.profileScreenSuggestionNumberPagination +
+      self_user_id +
+      other_user_id;
 
     // other user id context
-    const { pagination_key, other_user_id } = profileSuggestionsDto;
 
     let result: {
       max_results: number;
@@ -999,36 +1161,88 @@ with
       return result;
     }
     const paginationResult = await this.cacheHelperService.Lrange(key, 0, -1);
+    const paginationResultNumber = await this.cacheHelperService.Lrange(
+      keyNumber,
+      0,
+      -1,
+    );
 
     const { prev_ids, prev_idx_dict } = paginationHandler(
       paginationResult,
       pagination_key,
       profileSuggestionTotalLen,
     );
+    const { prev_ids: prev_ids_number, prev_idx_dict: prev_idx_dict_number } =
+      paginationHandler(
+        paginationResultNumber,
+        pagination_key,
+        profileSuggestionTotalLen,
+      );
 
-    const searchResult = await this.searchService.profileSuggestion(
-      self_user_id,
-      [...prev_ids.map((r) => +r), self_user_id],
-      profileSuggestionTotalLen,
-    );
+    // if non then our own recommendation should be showedx
+    const [selfSearchResult, searchResult] = await Promise.all([
+      self_user_id == other_user_id
+        ? this.profileSuggestionSelfUse(self_user_id, prev_ids, 15)
+        : [],
 
-    if (!searchResult.length) {
+      this.searchService.profileSuggestion(
+        self_user_id,
+        other_user_id,
+        [...prev_ids.map((r) => +r), self_user_id],
+        [...prev_ids_number.map((r) => +r), self_user_id],
+        profileSuggestionTotalLen,
+      ),
+    ]);
+
+    const hasData =
+      selfSearchResult.length ||
+      searchResult.user_ids.length ||
+      searchResult.distinct_number_ids.length;
+
+    if (!hasData) {
       return result;
     }
 
+    const allUserIds = [
+      ...selfSearchResult,
+      ...(searchResult.user_ids as number[]),
+    ];
+
     // @ts-ignore
-    const bulkUserData = await this.userService.findBulkOtherUsers(
-      searchResult,
-      false,
-    );
+    let bulkUserData: { [key: number]: findOtherUserInterface } = {};
+    if (allUserIds.length) {
+      bulkUserData = await this.userService.findBulkOtherUsers(
+        allUserIds,
+        false,
+      );
+    }
+
+    let numberIdToDataDict: {
+      [id: number]: {
+        name: string;
+        ci_id: number;
+        gradient_num?: number;
+        raw_number?: number;
+        country_code?: string;
+      };
+    } = {};
+
+    if (searchResult.distinct_number_ids.length) {
+      const bulkNumberData = await this.bunchNumberIdDetailsFormatted(
+        searchResult.distinct_number_ids,
+        self_user_id,
+        true,
+      );
+      numberIdToDataDict = bulkNumberData;
+    }
 
     const new_ids = [];
-
-    searchResult.map((r) => {
+    const new_number_ids = [];
+    allUserIds.map((r) => {
       if (bulkUserData[r]) {
         result.results.push({
           id: r,
-          gradient_num: Math.floor(Math.random() * 2),
+          gradient_num: bulkUserData[+r].gradient_num,
           initials: initialsGenerator(
             bulkUserData[r].first_name,
             bulkUserData[r].last_name,
@@ -1049,8 +1263,41 @@ with
       }
     });
 
+    (searchResult.distinct_number_ids as number[]).map((r) => {
+      if (numberIdToDataDict[r]) {
+        result.results.push({
+          id: r,
+          number: numberIdToDataDict[r].raw_number.toString(),
+          gradient_num: numberIdToDataDict[r].gradient_num,
+          initials: initialsGenerator(null, null, numberIdToDataDict[r].name),
+          is_crossable: true,
+          title: numberIdToDataDict[r].name,
+          profile_pic: null,
+          subtitle: null,
+          is_tick: null,
+        });
+
+        if (!prev_idx_dict_number[r]) {
+          new_number_ids.push(r);
+        }
+      }
+    });
+
+    // if (result.results.length < profileSuggestionTotalLen) {
+    //   result.results.push({
+    //     id: 1,
+    //     initials: 'ab',
+    //     title: 'abccc',
+    //     gradient_num: Math.floor(Math.random() * 2),
+    //     number: '1231231',
+    //     is_crossable: false,
+    //     is_tick: false,
+    //     subtitle: null,
+    //   });
+
     if (!pagination_key) {
       await this.cacheHelperService.keyDelete(key);
+      await this.cacheHelperService.keyDelete(keyNumber);
     }
 
     if (new_ids.length) {
@@ -1061,18 +1308,13 @@ with
         true,
       );
     }
-
-    if (result.results.length < profileSuggestionTotalLen) {
-      result.results.push({
-        id: 1,
-        initials: 'ab',
-        title: 'abccc',
-        gradient_num: Math.floor(Math.random() * 2),
-        number: '1231231',
-        is_crossable: false,
-        is_tick: false,
-        subtitle: null,
-      });
+    if (new_number_ids.length) {
+      await this.cacheHelperService.Lpush(
+        keyNumber,
+        new_number_ids,
+        AppConstants.paginationTtl,
+        true,
+      );
     }
 
     return result;
@@ -1260,9 +1502,20 @@ FROM updt;
           true,
         );
         if (responseData) {
-          console.log({ invite_count: responseData.invite_count });
           if (responseData.invite_count == 3) {
-            console.log('allot product');
+            qq.query(
+              `
+                UPDATE
+                activity
+              where
+                hint_revealed = null
+              where
+                activity.attempter_user_id = $1
+                and activity.invite_revealed
+                and activity.has_not_seen is true
+              `,
+              [user_id],
+            );
             toReturn = await this.alotInviteProduct(
               whichProductToAlot,
               qq,
@@ -1328,7 +1581,7 @@ FROM updt;
       title_1_final_page: 'your friends have ',
       title2: 'better with friends',
       title_2_final_page: 'been invited.',
-      final_page_btn_txt: 'reveal full name', // change acc to from screen requested
+      final_page_btn_txt: 'continue', // change acc to from screen requested
       share_text: 'hey checkout this app!',
       subtitle: 'invite 3 friends',
       profile_pic_empty_state_text: 'no friends invited yet',

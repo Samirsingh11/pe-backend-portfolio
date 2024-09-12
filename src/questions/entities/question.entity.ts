@@ -31,7 +31,7 @@ export class Question {
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 50 })
   emoji?: string;
-
+  getProductQuestion;
   @Column({
     nullable: false,
     enum: QuestionsTargetTypeEnum,

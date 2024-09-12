@@ -16,6 +16,8 @@ import {
   eventDataListenerNameEnum,
 } from './cache_helper/cache_helper.service';
 import { CustomJwtStrategyVerifier } from './utils/customJwtVerify.util';
+import { SearchService } from './search/search.service';
+import { redDotHeadersHandler } from './utils/red_dot_headers_handler';
 
 @Controller('os')
 export class AppController {
@@ -23,6 +25,9 @@ export class AppController {
     private readonly appService: AppService,
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
+
+    @Inject(forwardRef(() => SearchService))
+    private readonly searchService: SearchService,
   ) {}
 
   @SkipAuth()
@@ -32,8 +37,7 @@ export class AppController {
       lateInitInstaAppId: '',
       settingsScreenShareText: 'share the app',
       mixPannelToken: '',
-      // showUpdatePopup: true,
-      // showUpdatePopNotForce: true,
+      MilisInboxLoadTime: 500,
     };
   }
 
@@ -44,14 +48,18 @@ export class AppController {
     @Request() req,
     @GetHeaderCustom(HeadersKeyEnum.DEVICEID) deviceId: string,
   ) {
+    if (!body['meta']) {
+      return;
+    }
+
     const token = req.get('authorization')?.replace('Bearer', '').trim();
     let user_id;
     try {
       const tokenInfo = CustomJwtStrategyVerifier(token);
       user_id = tokenInfo?.user_id;
+      await redDotHeadersHandler(user_id, this.searchService, req);
     } catch (e) {}
 
-    console.log({ body });
     await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(
       `${Math.random()}_${deviceId}`,
       {

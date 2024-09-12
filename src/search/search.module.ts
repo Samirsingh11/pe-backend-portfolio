@@ -8,11 +8,13 @@ import { User } from '../user/entities/user.entity';
 import { InstitutionTypeEnum } from '../institution/enums/institution_type.enum';
 import * as csvtojson from 'csvtojson';
 import { UserModule } from '../user/user.module';
+import { ActivityModule } from '../activity/activity.module';
 
 @Module({
   imports: [
     forwardRef(() => CacheHelperModule),
     forwardRef(() => UserModule),
+    forwardRef(() => ActivityModule),
     TypeOrmModule.forFeature([User]),
   ],
   controllers: [SearchController],
@@ -38,7 +40,7 @@ export class SearchModule implements OnModuleInit {
     // const filePath = `./public_us_schls.csv`;
     // const jsonArray = await csvtojson().fromFile(filePath);
     // let n = 300;
-    // for (let i = 300; i < jsonArray.length; i++) {
+    // for (let i = 0; i < jsonArray.length; i++) {
     //   const jsonData = jsonArray[i];
     //   data.push({
     //     id: ++n,
@@ -54,6 +56,7 @@ export class SearchModule implements OnModuleInit {
     //       +jsonData['POPULATION'] > 0 ? +jsonData['POPULATION'] : 0,
     //   });
     // }
+    // console.log(jsonArray.length, data.length);
     // let dd = await this.searchService.initInstitution(data);
   }
 }

@@ -7,6 +7,7 @@ import {
   Param,
   Delete,
   Query,
+  Request,
 } from '@nestjs/common';
 import { SearchService } from './search.service';
 import {
@@ -30,8 +31,16 @@ export class SearchController {
   async searchUser(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body('query') query: string,
+    @Request() req,
   ) {
-    return this.searchService.userSearch(jwtDecoded, query);
+    return this.searchService.userSearch(
+      jwtDecoded,
+      query,
+      undefined,
+      undefined,
+      undefined,
+      req,
+    );
   }
 
   @Post('p_data')

@@ -25,6 +25,7 @@ import { UserService } from '../user/user.service';
 import { paginationHandler } from '../utils/pagination_handler.util';
 import { UserTile } from '../user/interfaces/user.interface';
 import { initialsGenerator } from '../utils/initials_generator.util';
+import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 
 @Injectable()
 export class RelationsService {
@@ -290,11 +291,19 @@ u1,old_status,u2;`,
         }
       }
 
+      const allUsers = [self_user_id, friend_id];
+
       if (
         result[self_user_id] &&
         result[self_user_id] != RelationsStatusEnum.approved &&
         response[0].status == RelationsStatusEnum.approved
       ) {
+        await this.relationsRepo.query(
+          `UPDATE user_master set num_of_friends=user_master.num_of_friends+1 where id In (${allUsers.map(
+            (r, idx) => `$${idx + 1}`,
+          )})`,
+          allUsers,
+        );
         await this.cacheHelperService.Hincrby(
           this.cacheHelperService.self_user_data + self_user_id,
           'num_of_friends',
@@ -385,6 +394,8 @@ select * from old_data left join u1 on true left join u2 on true
         );
       }
 
+      const allUsers = [self_user_id, friend_id];
+
       if (
         resp[0].del_1 &&
         resp[0].del_2 &&
@@ -393,6 +404,12 @@ select * from old_data left join u1 on true left join u2 on true
         result[friend_id] &&
         result[friend_id] == RelationsStatusEnum.approved
       ) {
+        await this.relationsRepo.query(
+          `UPDATE user_master set num_of_friends=user_master.num_of_friends-1 where id In (${allUsers.map(
+            (r, idx) => `$${idx + 1}`,
+          )})`,
+          allUsers,
+        );
         await this.cacheHelperService.Hincrby(
           this.cacheHelperService.self_user_data + self_user_id,
           'num_of_friends',
@@ -413,6 +430,7 @@ select * from old_data left join u1 on true left join u2 on true
     self_user_id: number,
     friend_id: number,
     action: RelationActionTypeEnum,
+    pushPowerUserevent = true,
   ) {
     if (self_user_id == friend_id) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
@@ -420,37 +438,73 @@ select * from old_data left join u1 on true left join u2 on true
     let action_plan = this.relationQueryHandler(action);
 
     if (action_plan.status_1 == RelationsStatusEnum.sent) {
-      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
-        `${self_user_id}_${friend_id}`,
-        {
-          event_type: U2uEventsTypes.sentRequest,
-          from_user_id: self_user_id,
-          to_user_id: friend_id,
-        },
-        eventDataListenerNameEnum.u2u_events,
-        new Date().getTime(),
-      );
-    } else if (action_plan.status_1 == RelationsStatusEnum.approved) {
-      await Promise.all([
-        this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+      if (pushPowerUserevent)
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
           `${self_user_id}_${friend_id}`,
           {
-            event_type: U2uEventsTypes.approvedReq,
+            event_type: U2uEventsTypes.sentRequest,
             from_user_id: self_user_id,
             to_user_id: friend_id,
           },
           eventDataListenerNameEnum.u2u_events,
           new Date().getTime(),
-        ),
-        this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
-          `${self_user_id}_${friend_id}`,
+        );
+      const notif = notificationDataHandler.sendRequest();
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        `friend_request_notification_${friend_id}_${Math.random()}`,
+        {
+          body: notif.body,
+          bypass_last_notification_send_duration: false,
+          notification_data: JSON.stringify({}),
+          notification_type: 'send_request',
+          retries: 10,
+          sendDuringGoldenTime: undefined,
+          title: notif.title,
+          user_id: friend_id,
+        },
+        eventDataListenerNameEnum.notification_event,
+      );
+    } else if (action_plan.status_1 == RelationsStatusEnum.approved) {
+      const notif = notificationDataHandler.acceptRequest();
+      const otherEvents = pushPowerUserevent
+        ? [
+            this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+              `${self_user_id}_${friend_id}`,
+              {
+                event_type: U2uEventsTypes.approvedReq,
+                from_user_id: self_user_id,
+                to_user_id: friend_id,
+              },
+              eventDataListenerNameEnum.u2u_events,
+              new Date().getTime(),
+            ),
+            this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+              `${self_user_id}_${friend_id}`,
+              {
+                event_type: U2uEventsTypes.approvedReq,
+                from_user_id: friend_id,
+                to_user_id: self_user_id,
+              },
+              eventDataListenerNameEnum.u2u_events,
+              new Date().getTime(),
+            ),
+          ]
+        : [];
+      await Promise.all([
+        ...otherEvents,
+        this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+          `friend_request_notification_${friend_id}_${Math.random()}`,
           {
-            event_type: U2uEventsTypes.approvedReq,
-            from_user_id: friend_id,
-            to_user_id: self_user_id,
+            body: notif.body,
+            bypass_last_notification_send_duration: false,
+            notification_data: JSON.stringify({}),
+            notification_type: 'accept_request',
+            retries: 10,
+            sendDuringGoldenTime: undefined,
+            title: notif.title,
+            user_id: friend_id,
           },
-          eventDataListenerNameEnum.u2u_events,
-          new Date().getTime(),
+          eventDataListenerNameEnum.notification_event,
         ),
       ]);
     }
@@ -479,12 +533,36 @@ select * from old_data left join u1 on true left join u2 on true
   }
 
   async sendBucnhRequest(user_id: number, ids: number[]) {
-    ids = ids.filter((r) => r == user_id);
+    const usersWhoHaveInvitedThem = await this.relationsRepo.query(
+      `
+      select
+        other_um.id
+      from
+        user_master um
+        inner join contact_book cb on cb.phone_number_id = um.phone_number_id
+        and cb.invite_time is not null
+        inner join user_master other_um on other_um.id = cb.user_id
+        and other_um.is_banned is not true
+        and other_um.is_deactivated is not true
+      where
+        um.id = $1
+      `,
+      [user_id],
+    );
+
+    ids = ids.filter((r) => r != user_id);
     if (ids.length) {
       await this.relationsRepo.manager.transaction(async (qq) => {
-        let q_result = (
-          await qq.query(
-            `
+        for (let i = 0; i < usersWhoHaveInvitedThem.length; i++) {
+          const u_id = usersWhoHaveInvitedThem[i].id;
+          await this.relationHandler(
+            u_id,
+            user_id,
+            RelationActionTypeEnum.sent_req,
+          ).catch((e) => e);
+        }
+        let q_result = await qq.query(
+          `
 with u1 as (
   INSERT INTO
     relation(user_1_id, user_2_id, status)
@@ -516,9 +594,9 @@ u2 as (
   INSERT INTO
     relation(user_1_id, user_2_id, status)
   VALUES
-    ($2, $1, $4) ${ids.map(
-      (r, idx) => `($${idx + 4},$3, $2)`,
-    )} ON CONFLICT (user_1_id, user_2_id)
+      ${ids.map(
+        (r, idx) => `($${idx + 4},$3, $2)`,
+      )} ON CONFLICT (user_1_id, user_2_id)
   DO
   UPDATE
   SET
@@ -526,15 +604,17 @@ u2 as (
       CASE
         WHEN (
           select
-            *
+            status
           from
             u1
+            where u1.user_2_id=user_2_id and u1.user_1_id=user_1_id
         ) = $1 THEN $2
         ELSE CASE WHEN (
           select
-            *
+            status
           from
             u1
+            where u1.user_2_id=user_2_id and u1.user_1_id=user_1_id
         ) = 'approved' THEN 'approved' ELSE relation.status END
       END
     ) RETURNING user_1_id,user_2_id,status
@@ -552,14 +632,13 @@ select
 from
 u1,u2;
           `,
-            [
-              RelationsStatusEnum.sent,
-              RelationsStatusEnum.pending,
-              user_id,
-              ...ids,
-            ],
-          )
-        )[0];
+          [
+            RelationsStatusEnum.sent,
+            RelationsStatusEnum.pending,
+            user_id,
+            ...ids,
+          ],
+        );
 
         let result = {};
         let result_keys = [];
@@ -569,6 +648,10 @@ u1,u2;
         });
 
         let body = [];
+        result_keys = [];
+        Object.keys(result).map((r) => {
+          result_keys.push(r);
+        });
 
         for (let i = 0; i < result_keys.length; i++) {
           let key = result_keys[i];
@@ -581,7 +664,14 @@ u1,u2;
           });
 
           if (result[key] == RelationsStatusEnum.approved) {
+            const allUsers = [user_id, key.split('_')[0]];
             try {
+              await this.relationsRepo.query(
+                `UPDATE user_master set num_of_friends=user_master.num_of_friends+1 where id In ($${allUsers.map(
+                  (r, idx) => `$${idx + 1}`,
+                )})`,
+                allUsers,
+              );
               await this.cacheHelperService.Hincrby(
                 this.cacheHelperService.self_user_data + user_id,
                 'num_of_friends',

@@ -111,9 +111,9 @@ export class ActivityService {
 
      ${
        pagination_key
-         ? `where aa.creation_datetime > ${new Date(
+         ? `where aa.creation_datetime < '${new Date(
              pagination_key,
-           ).toISOString()}`
+           ).toISOString()}'`
          : ``
      }
 
@@ -136,20 +136,32 @@ export class ActivityService {
 
     response.count = response.results.length;
 
+    // for auto refetch send true or not
+    await this.setLastActivityFetchTime(user_id, new Date(), false);
+
     return response;
   }
 
-  async lastActivityTime(user_id: number) {
-    let data = await this.cacheHelperService.redisFetch(
-      this.cacheHelperService.lastActivityFetchTime + user_id,
-    );
+  async lastActivityFetchTime(
+    user_id: number,
+    isActivity = true,
+    onScreenFetch = true,
+  ) {
+    const key =
+      (isActivity
+        ? this.cacheHelperService.lastActivityFetchTimeKey
+        : this.cacheHelperService.lastInboxFetchTimeKey) +
+      user_id +
+      onScreenFetch;
+    let data = await this.cacheHelperService.redisFetch(key);
 
     if (!data) {
       const qrData = (
         await this.activityRepo.query(
           `
       select
-        last_activity_fetch_time
+        last_activity_fetch_time,
+        last_inbox_fetch_time
       from
         phone_number pn
         inner join user_master um on um.phone_number_id = pn.id and um.id=$1
@@ -158,16 +170,18 @@ export class ActivityService {
         )
       )[0];
 
-      if (!qrData?.last_activity_fetch_time) {
+      data = isActivity
+        ? qrData.last_activity_fetch_time
+        : qrData.last_inbox_fetch_time;
+
+      if (!data) {
         return null;
       }
 
-      data = qrData.last_activity_fetch_time;
-
       await this.cacheHelperService.redisAdd(
-        this.cacheHelperService.lastActivityFetchTime + user_id,
-        new Date(qrData.last_activity_fetch_time).toISOString(),
-        oneDayMilis,
+        key,
+        new Date(data).toISOString(),
+        oneDayMilis / 1000,
       );
     }
 
@@ -176,6 +190,48 @@ export class ActivityService {
     }
 
     return data;
+  }
+
+  async setLastActivityFetchTime(
+    user_id: number,
+    time: Date,
+    isActivity = true,
+    onScreenFetch = true,
+  ) {
+    const key =
+      (isActivity
+        ? this.cacheHelperService.lastActivityFetchTimeKey
+        : this.cacheHelperService.lastInboxFetchTimeKey) +
+      user_id +
+      onScreenFetch;
+
+    await this.cacheHelperService.redisAdd(
+      key,
+      time.toISOString(),
+      oneDayMilis / 1000,
+    );
+
+    if (onScreenFetch)
+      await this.activityRepo.query(
+        `
+      UPDATE
+        phone_number
+      set
+        ${
+          isActivity ? `last_activity_fetch_time` : `last_inbox_fetch_time`
+        } = $2
+      where
+        id = (
+          select
+            id
+          from
+            user_master um
+          where
+            um.id = $1
+        )
+      `,
+        [user_id, time],
+      );
   }
 
   async inboxSeen(user_id: number, id: number) {
@@ -202,37 +258,11 @@ export class ActivityService {
     );
   }
 
-  async setLastActivityFetchTime(user_id: number, time: Date) {
-    await this.cacheHelperService.redisAdd(
-      this.cacheHelperService.lastActivityFetchTime + user_id,
-      time.toISOString(),
-      oneDayMilis,
-    );
-
-    await this.activityRepo.query(
-      `
-      UPDATE
-        phone_number
-      set
-        last_activity_fetch_time = $2
-      where
-        id = (
-          select
-            id
-          from
-            user_master um
-          where
-            um.id = $1
-        )
-      `,
-      [user_id, time],
-    );
-  }
-
   async mainFeed(
     user_id: number,
     inboxFriendsPagination: InboxFriendsPagination,
   ) {
+    console.log({ inboxFriendsPagination });
     const { pagination_key } = inboxFriendsPagination;
     const { activity, inbox } = await this.hasData(user_id);
     const results: {
@@ -261,7 +291,7 @@ export class ActivityService {
 
     const feed = await this.searchService.activityFeed(
       user_id,
-      inboxFriendsPagination.pagination_key,
+      new Date(inboxFriendsPagination.pagination_key).getTime(),
       totalInboxFriendsLen,
     );
 
@@ -272,7 +302,7 @@ export class ActivityService {
       return results;
     }
 
-    let lastFeedFetchTimeStr = await this.lastActivityTime(user_id);
+    let lastFeedFetchTimeStr = await this.lastActivityFetchTime(user_id);
     let lastFeedFetchTime = lastFeedFetchTimeStr
       ? new Date(lastFeedFetchTimeStr).getTime()
       : null;
@@ -441,7 +471,12 @@ export class ActivityService {
     });
 
     if (!pagination_key) {
-      await this.setLastActivityFetchTime(user_id, new Date());
+      await this.setLastActivityFetchTime(
+        user_id,
+        new Date(),
+        true,
+        inboxFriendsPagination.on_screen,
+      );
     }
 
     return results;
@@ -840,7 +875,7 @@ export class ActivityService {
       )
     )[0]?.total_new_inbox;
 
-    let activityLastFetchTime = await this.lastActivityTime(user_id);
+    let activityLastFetchTime = await this.lastActivityFetchTime(user_id);
     const esResult =
       await this.searchService.getNewActivityAndNotificationCount(
         user_id,

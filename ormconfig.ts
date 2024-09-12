@@ -14,7 +14,7 @@ export default {
   password: configService.getValue('YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD'),
   database: configService.getValue('YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB'),
   // logger: loggerFactory,
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
   cli: {
