@@ -860,7 +860,7 @@ class App {
     ) {
       Object.keys(this.categories).map((r) => {
         if (this.categories[r] != 'general') {
-          mainCategoriesToScoreMap[r] = 5;
+          mainCategoriesToScoreMap[r] = 23;
         }
       });
     }
