@@ -1182,7 +1182,11 @@ with
     // if non then our own recommendation should be showedx
     const [selfSearchResult, searchResult] = await Promise.all([
       self_user_id == other_user_id
-        ? this.profileSuggestionSelfUse(self_user_id, prev_ids, 15)
+        ? this.profileSuggestionSelfUse(
+            self_user_id,
+            [...prev_ids, self_user_id],
+            15,
+          )
         : [],
 
       this.searchService.profileSuggestion(
