@@ -1084,6 +1084,8 @@ with
       true,
     );
 
+    exclude_user_list = [...allRelations, ...exclude_user_list];
+
     const [u2uUsers, userFromGradeDesc, contactsOnApp] = await Promise.all([
       this.contactBookRepo.query(
         `
@@ -1102,10 +1104,7 @@ with
         `,
         [user_id],
       ),
-      this.searchService.getUserGradeDesc(user_id, [
-        ...allRelations,
-        ...exclude_user_list,
-      ]),
+      this.searchService.getUserGradeDesc(user_id, exclude_user_list),
       this.searchService.getRandomContactsUser(
         user_id,
         'onApp',
