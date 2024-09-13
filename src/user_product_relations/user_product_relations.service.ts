@@ -79,7 +79,7 @@ export class UserProductRelationsService {
     );
 
     if (transactionPlanId == 6) {
-      queryManager.query(
+      await queryManager.query(
         `  
         UPDATE
           user_master
