@@ -15,12 +15,12 @@ export function emojiToUrl(emoji) {
     ) {
       const codePoint =
         (highSurrogate - 0xd800) * 0x400 + (lowSurrogate - 0xdc00) + 0x10000;
-      const url = defaultEmojiUrl + codePoint.toString(16).toUpperCase();
+      const url = defaultEmojiUrl + codePoint.toString(16).toLowerCase();
       return url + '.png';
     }
   }
 
   const url =
-    defaultEmojiUrl + +emoji.codePointAt(0).toString(16).toUpperCase();
+    defaultEmojiUrl + +emoji.codePointAt(0).toString(16).toLowerCase();
   return url + '.png';
 }
