@@ -3110,6 +3110,7 @@ LIMIT
       refetchInbox: undefined,
       refetchActivity: undefined,
       redDotFriendsScreen: undefined,
+      redDotFriendsScreenLastTime: undefined,
     };
 
     const lastActivityInboxRefetchTime =
@@ -3192,14 +3193,17 @@ LIMIT
     }
 
     if (getActivityRedDotData) {
-      const anyPending = await this.getAnyPendingRequestBoolean(user_id);
-      result.redDotFriendsScreen = anyPending;
+      const activityResult = await this.getAnyPendingRequestBooleanAndTime(
+        user_id,
+      );
+      result.redDotFriendsScreen = activityResult.hasData;
+      result.redDotFriendsScreenLastTime = activityResult.hasDataLastUpdtTime;
     }
 
     return result;
   }
 
-  async getAnyPendingRequestBoolean(user_id: number) {
+  async getAnyPendingRequestBooleanAndTime(user_id: number) {
     const hasData = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.relations_idx,
       size: 1,
@@ -3224,10 +3228,23 @@ LIMIT
           ],
         },
       },
-      _source: false,
+      _source: true,
     });
 
-    return hasData.hits.hits.length > 0;
+    let lastTime: Date = new Date(
+      new Date().getTime() - 24 * 24 * 60 * 60 * 1000,
+    );
+    hasData.hits.hits[0]?._source?.['friends']?.map((r) => {
+      lastTime =
+        lastTime < new Date(r['last_updt_time'])
+          ? new Date(r['last_updt_time'])
+          : lastTime;
+    });
+
+    return {
+      hasData: hasData.hits.hits.length > 0,
+      hasDataLastUpdtTime: lastTime.toISOString(),
+    };
   }
 
   async getNewInboxBoolean(user_id: number, afterTime: number) {

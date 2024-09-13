@@ -383,14 +383,16 @@ class App {
 
                 const payloadToSend = {};
                 if (data.redDotFriendsScreen != null) {
-                  payloadToSend['afrd_do'] =
-                    data.redDotFriendsScreen?.toString();
+                  payloadToSend['afrd_do'] = data.redDotFriendsScreen;
                 }
                 if (data.refetchActivity == true) {
-                  payloadToSend['ara_do'] = data.refetchActivity?.toString();
+                  payloadToSend['ara_do'] = data.refetchActivity;
                 }
                 if (data.refetchInbox == true) {
-                  payloadToSend['ara_do'] = data.refetchInbox?.toString();
+                  payloadToSend['ara_do'] = data.refetchInbox;
+                }
+                if (data.redDotFriendsScreenLastTime != null) {
+                  payloadToSend['afs_do'] = data.redDotFriendsScreenLastTime;
                 }
 
                 const resp = await admin.messaging().send({
@@ -656,6 +658,7 @@ class App {
       refetchInbox: undefined,
       refetchActivity: undefined,
       redDotFriendsScreen: undefined,
+      redDotFriendsScreenLastTime: undefined,
     };
 
     const lastActivityInboxRefetchTime = removeTtls
@@ -736,8 +739,11 @@ class App {
     }
 
     if (getActivityRedDotData) {
-      const anyPending = await this.getAnyPendingRequestBoolean(user_id);
-      result.redDotFriendsScreen = anyPending;
+      const activityResult = await this.getAnyPendingRequestBooleanAndTime(
+        user_id,
+      );
+      result.redDotFriendsScreen = activityResult.hasData;
+      result.redDotFriendsScreenLastTime = activityResult.hasDataLastUpdtTime;
     }
 
     return result;
@@ -831,7 +837,7 @@ class App {
       );
   }
 
-  async getAnyPendingRequestBoolean(user_id: number) {
+  async getAnyPendingRequestBooleanAndTime(user_id: number) {
     const hasData = await this.esClient.search({
       index: ElasticSearchEnumValues.relations_idx,
       size: 1,
@@ -859,7 +865,20 @@ class App {
       _source: false,
     });
 
-    return hasData.hits.hits.length > 0;
+    let lastTime: Date = new Date(
+      new Date().getTime() - 24 * 24 * 60 * 60 * 1000,
+    );
+    hasData.hits.hits[0]?._source['friends']?.map((r) => {
+      lastTime =
+        lastTime < new Date(r['last_updt_time'])
+          ? new Date(r['last_updt_time'])
+          : lastTime;
+    });
+
+    return {
+      hasData: hasData.hits.hits.length > 0,
+      hasDataLastUpdtTime: lastTime.toISOString(),
+    };
   }
 
   async getNewInboxBoolean(user_id: number, afterTime: number) {

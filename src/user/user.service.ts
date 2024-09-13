@@ -302,7 +302,7 @@ export class UserService {
 
   async findSelfUser(user_id: number) {
     let hashUser = await this.cacheHelperService.hgetAll(
-      this.cacheHelperService.self_user_data + user_id + 1,
+      this.cacheHelperService.self_user_data + user_id,
     );
     let self_user = await this.selfUserRedisHashFormatter(hashUser);
 
@@ -371,7 +371,7 @@ export class UserService {
       await this.cacheHelperService.hset(
         this.cacheHelperService.self_user_data + self_user.id,
         flatJson({ ...self_user }),
-        30 * 60 * 1000,
+        15 * 1000,
       );
 
       self_user.profile_pic = ImagekitCustomTransformer(

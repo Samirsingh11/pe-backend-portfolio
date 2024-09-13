@@ -20,6 +20,10 @@ export const redDotHeadersHandler = async (
   if (data.refetchInbox == true) {
     payloadToSend['ara_do'] = data.refetchInbox;
   }
+  if (data.redDotFriendsScreenLastTime != null) {
+    payloadToSend['afs_do'] = data.redDotFriendsScreenLastTime;
+  }
+
   Object.keys(payloadToSend).map((r) => {
     req.res.setHeader(r, payloadToSend[r]);
   });

@@ -79,14 +79,17 @@ export class RelationsService {
         obj['status_1'] = RelationsStatusEnum.approved;
         obj['status_2'] = RelationsStatusEnum.approved;
         obj['type'] = 'delete';
+        break;
       case RelationActionTypeEnum.hide:
         obj['status_1'] = RelationsStatusEnum.hid;
         obj['status_2'] = RelationsStatusEnum.was_hidden;
         obj['type'] = 'insert';
+        break;
       case RelationActionTypeEnum.unhide:
         obj['status_1'] = RelationsStatusEnum.hid;
         obj['status_2'] = RelationsStatusEnum.was_hidden;
         obj['type'] = 'delete';
+        break;
     }
 
     return obj;
