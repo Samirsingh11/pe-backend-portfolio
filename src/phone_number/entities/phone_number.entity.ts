@@ -7,6 +7,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { PhoneInviteData } from './phone_invite_data.entity';
+import { NullNumberOrmHandler } from '../../utils/orm_transformers.util';
 
 @Entity()
 @Index('pn_code_unq', ['number', 'country_code'], {
@@ -39,7 +40,11 @@ export class PhoneNumber {
   @Column({ nullable: true, default: null })
   last_delete_time?: Date;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   invite_count?: number;
 
   @OneToMany(
