@@ -917,13 +917,15 @@ with
         const row = r.data.find(
           (r) => r.order == 0 && r.type == ContactBookDataType.name,
         );
-        finalResultDict[r.phone_number_id] = {
-          name: row.data || BigInt(row.big_data),
-          ci_id: r.id,
-          gradient_num: r.phone_number.gradient_number,
-          raw_number: r.phone_number.number,
-          country_code: r.phone_number.country_code,
-        };
+        if (row) {
+          finalResultDict[r.phone_number_id] = {
+            name: row.data || BigInt(row.big_data),
+            ci_id: r.id,
+            gradient_num: r.phone_number.gradient_number,
+            raw_number: r.phone_number.number,
+            country_code: r.phone_number.country_code,
+          };
+        }
       });
 
       promises = [];
