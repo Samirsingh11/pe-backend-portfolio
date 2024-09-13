@@ -63,11 +63,11 @@ console.log(
 @Module({
   imports: [
     LoggerModule.forRoot({
-      type: 'Gcp-Cloud-Logs',
+      type: 'Debug',
       level: 'debug',
-      log_name: configService.getValue('GCP_NETWORK_STREAM_NAME'),
+      // log_name: configService.getValue('GCP_NETWORK_STREAM_NAME'),
       rootPath: __filename,
-      printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
+      // printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
     }),
     TypeOrmModule.forFeature([KeyVault]),
     AuthModule,
