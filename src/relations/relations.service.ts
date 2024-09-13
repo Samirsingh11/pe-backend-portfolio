@@ -407,21 +407,27 @@ select * from old_data left join u1 on true left join u2 on true
         result[friend_id] &&
         result[friend_id] == RelationsStatusEnum.approved
       ) {
-        await this.relationsRepo.query(
-          `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)-1 where id In (${allUsers.map(
-            (r, idx) => `$${idx + 1}`,
-          )})`,
+        // await this.relationsRepo.query(
+        //   `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)-1 where id In (${allUsers.map(
+        //     (r, idx) => `$${idx + 1}`,
+        //   )})`,
+        //   allUsers,
+        // );
+        // await this.cacheHelperService.Hincrby(
+        //   this.cacheHelperService.self_user_data + self_user_id,
+        //   'num_of_friends',
+        //   -1,
+        // );
+        // await this.cacheHelperService.Hincrby(
+        //   this.cacheHelperService.self_user_data + friend_id,
+        //   'num_of_friends',
+        //   -1,
+        // );
+
+        await this.userService.updatePersonalData(
           allUsers,
-        );
-        await this.cacheHelperService.Hincrby(
-          this.cacheHelperService.self_user_data + self_user_id,
-          'num_of_friends',
-          -1,
-        );
-        await this.cacheHelperService.Hincrby(
-          this.cacheHelperService.self_user_data + friend_id,
-          'num_of_friends',
-          -1,
+          [{ number_of_friends_by: -1 }, { number_of_friends_by: -1 }],
+          qq,
         );
       }
 
@@ -440,7 +446,10 @@ select * from old_data left join u1 on true left join u2 on true
     }
     let action_plan = this.relationQueryHandler(action);
 
-    if (action_plan.status_1 == RelationsStatusEnum.sent) {
+    if (
+      action_plan.status_1 == RelationsStatusEnum.sent &&
+      action_plan.type == 'insert'
+    ) {
       if (pushPowerUserevent)
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
           `${self_user_id}_${friend_id}`,
@@ -467,7 +476,10 @@ select * from old_data left join u1 on true left join u2 on true
         },
         eventDataListenerNameEnum.notification_event,
       );
-    } else if (action_plan.status_1 == RelationsStatusEnum.approved) {
+    } else if (
+      action_plan.status_1 == RelationsStatusEnum.approved &&
+      action_plan.type == 'insert'
+    ) {
       const notif = notificationDataHandler.acceptRequest();
       const otherEvents = pushPowerUserevent
         ? [
@@ -669,21 +681,26 @@ u1,u2;
           if (result[key] == RelationsStatusEnum.approved) {
             const allUsers = [user_id, key.split('_')[0]];
             try {
-              await this.relationsRepo.query(
-                `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)+1 where id In ($${allUsers.map(
-                  (r, idx) => `$${idx + 1}`,
-                )})`,
+              // await this.relationsRepo.query(
+              //   `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)+1 where id In ($${allUsers.map(
+              //     (r, idx) => `$${idx + 1}`,
+              //   )})`,
+              //   allUsers,
+              // );
+              // await this.cacheHelperService.Hincrby(
+              //   this.cacheHelperService.self_user_data + user_id,
+              //   'num_of_friends',
+              //   1,
+              // );
+              // await this.cacheHelperService.Hincrby(
+              //   this.cacheHelperService.self_user_data + key.split('_')[0],
+              //   'num_of_friends',
+              //   1,
+              // );
+              await this.userService.updatePersonalData(
                 allUsers,
-              );
-              await this.cacheHelperService.Hincrby(
-                this.cacheHelperService.self_user_data + user_id,
-                'num_of_friends',
-                1,
-              );
-              await this.cacheHelperService.Hincrby(
-                this.cacheHelperService.self_user_data + key.split('_')[0],
-                'num_of_friends',
-                1,
+                [{ number_of_friends_by: 1 }, { number_of_friends_by: 1 }],
+                qq,
               );
             } catch (e) {
               // log

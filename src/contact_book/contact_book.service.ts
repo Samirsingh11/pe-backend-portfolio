@@ -49,6 +49,7 @@ import { IsEmail, isEmail } from 'class-validator';
 import { randomRangeSleep } from '../utils/sleep.util';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
 import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
+import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -1496,6 +1497,12 @@ FROM updt;
             [user_id, num_id],
           )
         )[0];
+        await this.userService.updatePersonalData(
+          [user_id],
+          [{ invite_count_by: 1 }],
+          qq,
+          true,
+        );
         await this.searchService.updateArray(
           num_id,
           [user_id],
@@ -1506,16 +1513,24 @@ FROM updt;
         );
         if (responseData) {
           if (responseData.invite_count == 3) {
-            qq.query(
+            await qq.query(
               `
-                UPDATE
-                activity
+           UPDATE
+            activity
+          set
+            hint_revealed = null
+          where
+            activity.id In (
+              select
+                DISTINCT ao.activity_id
+              from
+                activities_options ao
               where
-                hint_revealed = null
-              where
-                activity.attempter_user_id = $1
-                and activity.invite_revealed
-                and activity.has_not_seen is true
+                ao.user_id = $1
+                and ao.selected
+            )
+            and activity.invite_revealed
+            and activity.has_not_seen is true
               `,
               [user_id],
             );
@@ -1547,7 +1562,7 @@ FROM updt;
     user_id: number,
   ) {
     if (whichProductToAlot == 'reveal') {
-      return await this.userProductRelationsService.alotProducts(
+      const data = await this.userProductRelationsService.alotProducts(
         13,
         user_id,
         undefined,
@@ -1555,17 +1570,48 @@ FROM updt;
         undefined,
         manager,
       );
+
+      const notifData = notificationDataHandler.oneRevealUnlocked();
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        `notif_${Math.random()}_${user_id}`,
+        {
+          body: notifData.body,
+          title: notifData.title,
+          bypass_last_notification_send_duration: true,
+          notification_type: 'invite_unlock',
+          notification_data: JSON.stringify({
+            type: 'invite_unlock',
+          }),
+          retries: 10,
+          sendDuringGoldenTime: undefined,
+          user_id: user_id,
+        },
+        eventDataListenerNameEnum.notification_event,
+      );
+
+      return data;
     } else {
-      await manager.query(
-        `
-        UPDATE
-          user_master
-        set
-          next_polls_in = null
-        where
-          id = $1
-    `,
+      await this.userService.updatePersonalData(
         [user_id],
+        [{ next_poll_time: null }],
+        manager,
+      );
+      const notifData = notificationDataHandler.nextSetOfPollsUnlocked();
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        `notif_${Math.random()}_${user_id}`,
+        {
+          body: notifData.body,
+          title: notifData.title,
+          bypass_last_notification_send_duration: true,
+          notification_type: 'invite_unlock',
+          notification_data: JSON.stringify({
+            type: 'invite_unlock',
+          }),
+          retries: 10,
+          sendDuringGoldenTime: undefined,
+          user_id: user_id,
+        },
+        eventDataListenerNameEnum.notification_event,
       );
     }
   }

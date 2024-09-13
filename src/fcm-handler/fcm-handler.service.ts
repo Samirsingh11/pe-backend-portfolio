@@ -62,6 +62,12 @@ export const notificationDataHandler = {
 
     return { title, body };
   },
+  oneRevealUnlocked: () => {
+    const title = `one reveal unlocked! 🔑`;
+    const body = `find out who's yapping about you`;
+
+    return { title, body };
+  },
 };
 
 @Injectable()

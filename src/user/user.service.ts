@@ -40,6 +40,7 @@ import { PhaseOfLife } from '../phase_of_life/entities/phase_of_life.entity';
 import { findOtherUserInterface } from './interfaces/user.interface';
 import { userAbusiveWords } from './constants/user.constants';
 import { deepCopy } from '../utils/deepcopy.util';
+import { EntityClassOrSchema } from '@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -388,6 +389,99 @@ export class UserService {
     // console.log(self_user.phone_number);
 
     return self_user;
+  }
+
+  async updatePersonalData(
+    user_ids: number[],
+    allData: {
+      next_poll_time?: string;
+      number_of_friends_by?: number;
+      number_of_drips_by?: number;
+      invite_count_by?: number;
+    }[],
+    manager?: any,
+    only_redis = false,
+  ) {
+    for (let i = 0; i < user_ids.length; i++) {
+      const user_id = user_ids[i];
+      const data = allData[i];
+
+      if (
+        data.next_poll_time ||
+        data.number_of_drips_by ||
+        data.number_of_friends_by ||
+        data.invite_count_by
+      ) {
+        const redisKey = this.cacheHelperService.self_user_data + user_id;
+        await this.userRepo.manager.transaction(async (qq) => {
+          qq = manager ?? qq;
+          const redisItemsToUpdate = [];
+          const queryParams = [];
+          let paramn = 0;
+          let params = [];
+
+          if (data.next_poll_time !== undefined) {
+            queryParams.push(`next_polls_in=$${++paramn}`);
+            params.push(data.next_poll_time);
+          }
+          if (data.number_of_drips_by != null) {
+            queryParams.push(
+              `num_of_flames=COALESCE(user_master.num_of_flames,0) + $${++paramn}`,
+            );
+            params.push(data.number_of_drips_by);
+          }
+
+          if (data.number_of_friends_by != null) {
+            queryParams.push(
+              `num_of_friends=COALESCE(user_master.num_of_friends,0) + $${++paramn}`,
+            );
+            params.push(data.number_of_friends_by);
+          }
+
+          const redisExists = await this.cacheHelperService.keyExists(redisKey);
+
+          params.push(user_id);
+          if (!only_redis)
+            await qq.query(
+              `UPDATE user_master set ${queryParams.join(
+                ',',
+              )} where id=$${++paramn}`,
+              params,
+            );
+          if (redisExists) {
+            if (data.next_poll_time !== undefined) {
+              await this.cacheHelperService.hset(redisKey, {
+                next_polls_in: data.next_poll_time,
+              });
+            }
+
+            if (data.number_of_drips_by != null) {
+              await this.cacheHelperService.Hincrby(
+                redisKey,
+                'num_of_flames',
+                data.number_of_drips_by,
+              );
+            }
+
+            if (data.invite_count_by) {
+              await this.cacheHelperService.Hincrby(
+                redisKey,
+                'invite_count',
+                data.invite_count_by,
+              );
+            }
+
+            if (data.number_of_friends_by != null) {
+              await this.cacheHelperService.Hincrby(
+                redisKey,
+                'num_of_friends',
+                data.number_of_friends_by,
+              );
+            }
+          }
+        });
+      }
+    }
   }
 
   async getTokens(

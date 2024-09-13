@@ -2789,6 +2789,8 @@ LIMIT
           subtitle:
             pageType == 2
               ? idsTodata[r]['grade']
+              : pageType == 5
+              ? user_data?.['curr_pol']?.['institution']?.['name']
               : freqCount > 0
               ? `${freqCount} mutual ${freqCount == 1 ? `friend` : 'friends'}`
               : '',
@@ -3942,7 +3944,7 @@ LIMIT
 
     esResult.map((r) => {
       response.push({
-        mutuals: r.mutuals?.toString(),
+        mutuals: `${r.mutuals} mutual ${r.mutuals == 1 ? `friend` : 'friends'}`,
         number: queryResultDict[r.number]?.toString(),
       });
     });

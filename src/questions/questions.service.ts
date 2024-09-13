@@ -201,6 +201,7 @@ export class QuestionsService {
     attemptQuestionDto: AttemptQuestionDto,
     user_id: number,
     req: any,
+    retry = false,
   ) {
     await redDotHeadersHandler(user_id, this.searchService, req);
     const { activity_id, option_id } = attemptQuestionDto;
@@ -392,6 +393,17 @@ export class QuestionsService {
         activity_id,
       );
       if (!redisRemove) {
+        if (!retry) {
+          await this.cacheHelperService.keyDelete(
+            this.cacheHelperService.pendingQuestionsList + user_id,
+          );
+          return await this.attemptQuestion(
+            attemptQuestionDto,
+            user_id,
+            req,
+            true,
+          );
+        }
         throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
       }
       let members = await this.cacheHelperService.sCard(
@@ -407,12 +419,24 @@ export class QuestionsService {
           eventDataListenerNameEnum.new_yaps,
           new Date().getTime() + 1.5 * 60 * 60 * 1000,
         );
-        nextPollIn = (
-          await qq.query(
-            `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
-            [user_id],
-          )
-        )[0]?.next_polls_in;
+        // nextPollIn = (
+        //   await qq.query(
+        //     `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
+        //     [user_id],
+        //   )
+        // )[0]?.next_polls_in;
+        await this.userService.updatePersonalData(
+          [user_id],
+          [
+            {
+              next_poll_time: new Date(
+                new Date().getTime() + 60 * 60 * 1000,
+              ).toISOString(),
+            },
+          ],
+          qq,
+        );
+
         await this.userProductRelationsService.alotProductInTransaction(
           configService.getValue('ENV') == 'prod' ? 31 : 16,
           user_id,
@@ -3945,7 +3969,6 @@ where
     ).map((r) => +r);
 
     lowPotentialNumbers = [...lowPotentialNumbers, ...categoriesIds];
-
     // excluding from main category
     const mainCategoriesUsers = weightedRandomSelect(
       categoriesIds,

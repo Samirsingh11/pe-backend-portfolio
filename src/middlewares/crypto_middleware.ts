@@ -20,8 +20,7 @@ export class CryptoMiddleware implements NestMiddleware {
     const exemptRoutes = ['/rs'];
     // console.log(`handling enc/desc: ${req.path}`);
 
-    if (exemptRoutes.includes(req.path)) {
-      console.log('doing next', { path: req.path });
+    if (exemptRoutes.includes(req.baseUrl)) {
       return next();
     }
     const auth = req.get('authorization')?.replace('Bearer', '').trim();
