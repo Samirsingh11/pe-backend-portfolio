@@ -464,11 +464,17 @@ export class UserService {
             }
 
             if (data.invite_count_by) {
-              await this.cacheHelperService.Hincrby(
-                redisKey,
-                'invite_count',
-                data.invite_count_by,
-              );
+              try {
+                await this.cacheHelperService.Hincrby(
+                  redisKey,
+                  'invite_count',
+                  data.invite_count_by,
+                );
+              } catch (e) {
+                await this.cacheHelperService.hset(redisKey, {
+                  invite_count: 1,
+                });
+              }
             }
 
             if (data.number_of_friends_by != null) {
