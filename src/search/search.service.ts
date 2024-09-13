@@ -2783,7 +2783,7 @@ LIMIT
         const freqCount = categoriesDataDict[r]['freq'];
         data_to_return[key].result.push({
           id: user_data['id'],
-          profile_pic: null,
+          profile_pic: user_data['profile_pic'],
           first_name: user_data['first_name'],
           last_name: user_data['last_name'],
           subtitle:
