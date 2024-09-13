@@ -1108,14 +1108,17 @@ export class TransactionsService {
 
       if (Object.keys(funcResponse.features).length) {
         const pnId = (
-          await this.transactionRepo.query(`
+          await this.transactionRepo.query(
+            `
             select
               um.phone_number_id
             from
               user_master um
             where
               um.id = $1
-          `)
+          `,
+            [user_id],
+          )
         )[0];
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
           `power_user_event_${purchase_id}_${Math.random()}`,
