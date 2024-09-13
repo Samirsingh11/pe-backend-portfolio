@@ -405,7 +405,7 @@ select * from old_data left join u1 on true left join u2 on true
         result[friend_id] == RelationsStatusEnum.approved
       ) {
         await this.relationsRepo.query(
-          `UPDATE user_master set num_of_friends=user_master.num_of_friends-1 where id In (${allUsers.map(
+          `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)-1 where id In (${allUsers.map(
             (r, idx) => `$${idx + 1}`,
           )})`,
           allUsers,
@@ -667,7 +667,7 @@ u1,u2;
             const allUsers = [user_id, key.split('_')[0]];
             try {
               await this.relationsRepo.query(
-                `UPDATE user_master set num_of_friends=user_master.num_of_friends+1 where id In ($${allUsers.map(
+                `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)+1 where id In ($${allUsers.map(
                   (r, idx) => `$${idx + 1}`,
                 )})`,
                 allUsers,
