@@ -3155,7 +3155,7 @@ LIMIT
 
         result.refetchActivity = count > 0;
         await this.cacheHelperService.redisAdd(
-          lastActivityFetchTime2MinKey,
+          lastActivityFetchTime2MinKey + 1,
           '1',
           2 * 60,
         );

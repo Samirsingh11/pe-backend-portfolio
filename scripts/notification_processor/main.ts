@@ -700,7 +700,11 @@ class App {
         );
 
         result.refetchActivity = count > 0;
-        await this.redisClient.setex(lastActivityFetchTime2MinKey, '1', 2 * 60);
+        await this.redisClient.setex(
+          lastActivityFetchTime2MinKey + 1,
+          '1',
+          2 * 60,
+        );
       }
 
       // inbox check
