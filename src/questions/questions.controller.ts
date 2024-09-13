@@ -26,8 +26,11 @@ export class QuestionsController {
 
   // friends data
   @Get()
-  getpolls(@JwtProcessed() jwtDecoded: jwtResponseInterface, @Request() req) {
-    return this.questionsService.getPollsNew(jwtDecoded, req);
+  async getpolls(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Request() req,
+  ) {
+    return await this.questionsService.getPollsNew(jwtDecoded, req);
   }
 
   @Post('share')

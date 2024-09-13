@@ -40,18 +40,18 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (exception instanceof TypeError || exception instanceof TypeORMError) {
       error_definition = {
-        name: exception.name,
-        message_dev: exception.message,
-        stack: exception.stack,
+        en: exception.name,
+        md: exception.message,
+        s: exception.stack,
       };
     } else if (exception instanceof AxiosError) {
       error_definition = {
-        name: exception.name,
+        en: exception.name,
         code: exception.code,
-        message_dev: exception.message,
-        stack: exception.stack,
-        exception: exception.isAxiosError,
-        response: exception.response,
+        md: exception.message,
+        s: exception.stack,
+        e: exception.isAxiosError,
+        r: exception.response,
       };
     }
 
@@ -77,10 +77,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
     const responseBody = {
-      statusCode: httpStatus,
-      timestamp: new Date().toISOString(),
+      sc: httpStatus,
+      tp: new Date().toISOString(),
       path: httpAdapter.getRequestUrl(ctx.getRequest()),
-      response:
+      r:
         exception instanceof HttpException
           ? exception.getResponse()
           : 'something went wrong',

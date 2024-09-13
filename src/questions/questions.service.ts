@@ -1555,7 +1555,7 @@ where
     for (let i = 0; i < questions.length; i++) {
       const que = questions[i];
 
-      questionIdToSlot[que.id] = que.curr_slot;
+      questionIdToSlot[que.id] = que.curr_slot - 1;
 
       let options: {
         id?: number;
@@ -1801,7 +1801,11 @@ where
     return questionIdToOptionsMap;
   }
 
-  async getPollsNew(jwtDecoded: jwtResponseInterface, req: any) {
+  async getPollsNew(
+    jwtDecoded: jwtResponseInterface,
+    req: any,
+    rotated = false,
+  ) {
     await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
 
     const colors = [
@@ -1896,6 +1900,20 @@ where
         unAttemptedIds.map((r) => +r),
       );
 
+      const unq_ids = {};
+      unAttemptedQuestions.map((r) => {
+        unq_ids[r.id] = 1;
+      });
+      if (
+        Object.keys(unq_ids).length != unAttemptedIds.length &&
+        rotated != true
+      ) {
+        await this.cacheHelperService.keyDelete(
+          this.cacheHelperService.pendingQuestionsList + jwtDecoded.user_id,
+        );
+        return await this.getPollsNew(jwtDecoded, req, true);
+      }
+
       let questionIdToTargetUserId = {};
 
       let to_return: {
@@ -1964,6 +1982,17 @@ where
         curr_slot: number;
       }[] = [];
 
+      const recreteOptionsActivityIdsDict: {
+        [key: number]: {
+          id?: number;
+          question_category_id: number;
+          question_subcategory_id: number;
+          cat_val: string;
+          sub_cat_val: string;
+          curr_slot: number;
+        };
+      } = {};
+
       const questionIdToCatVals: {
         [key: number]: {
           question_category_id: number;
@@ -2004,14 +2033,14 @@ where
             ? optionsRecreateTimeForNewUser
             : optionsRecreateTimeForOldUser)
         ) {
-          recreteOptionsActivityIds.push({
+          recreteOptionsActivityIdsDict[que.id] = {
             id: que.id,
             question_category_id: que.question_category_id,
             question_subcategory_id: que.question_subcategory_id,
             cat_val: que.cat_val,
             sub_cat_val: que.sub_cat_val,
             curr_slot: questionSeriesSlot(que.shuffle_count),
-          });
+          };
         }
         unAttemptedQuestionsDict[que.id] = {
           ...(unAttemptedQuestionsDict[que.id] || {}),
@@ -2090,7 +2119,7 @@ where
             influencer_data_dict,
           );
         } catch (e) {
-          recreteOptionsActivityIds.push({
+          recreteOptionsActivityIdsDict[data.id] = {
             id: data.id,
             question_category_id:
               questionIdToCatVals[data.id].question_category_id,
@@ -2099,11 +2128,15 @@ where
             cat_val: questionIdToCatVals[data.id].cat_val,
             sub_cat_val: questionIdToCatVals[data.id].sub_cat_val,
             curr_slot: questionIdToCatVals[data.id].curr_slot,
-          });
+          };
         }
       }
 
       let recreateOptionsMap = {};
+
+      Object.keys(recreteOptionsActivityIdsDict).map((r) => {
+        recreteOptionsActivityIds.push(recreteOptionsActivityIdsDict[r]);
+      });
 
       if (recreteOptionsActivityIds.length) {
         const numberIdsMap = await this.userService.getnumberIdFromUserId(
@@ -2114,7 +2147,7 @@ where
           allNumbersIds.push(numberIdsMap[r]);
         });
         allNumbersIds = allNumbersIds.filter((r) => r);
-        recreateOptionsMap = this.recreateOptions(
+        recreateOptionsMap = await this.recreateOptions(
           recreteOptionsActivityIds,
           newUser,
           jwtDecoded.user_id,

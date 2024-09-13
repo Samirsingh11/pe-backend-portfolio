@@ -39,6 +39,7 @@ import { GenderEnum } from './enums/user.enum';
 import { PhaseOfLife } from '../phase_of_life/entities/phase_of_life.entity';
 import { findOtherUserInterface } from './interfaces/user.interface';
 import { userAbusiveWords } from './constants/user.constants';
+import { deepCopy } from '../utils/deepcopy.util';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
@@ -251,8 +252,8 @@ export class UserService {
     let redis_keys = [];
     let redis_data = [];
     for (let i = 0; i < user_ids.length; i++) {
-      let user = result[user_ids[i]];
-      if (user) {
+      if (result[user_ids[i]]) {
+        let user = deepCopy(result[user_ids[i]]);
         let friend_obj = user;
 
         if (limited_object) {
@@ -266,7 +267,7 @@ export class UserService {
 
         if (ids_to_find.includes(user.id)) {
           redis_keys.push(this.cacheHelperService.self_user_data + user.id);
-          redis_data.push(flatJson(user));
+          redis_data.push(flatJson({ ...user }));
         }
       } else {
         result[user_ids[i]] = null;
@@ -371,7 +372,7 @@ export class UserService {
       await this.cacheHelperService.hset(
         this.cacheHelperService.self_user_data + self_user.id,
         flatJson({ ...self_user }),
-        15 * 1000,
+        30 * 60,
       );
 
       self_user.profile_pic = ImagekitCustomTransformer(
