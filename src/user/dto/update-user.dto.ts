@@ -21,7 +21,7 @@ export class UpdateUserDto {
 
   @IsOptional()
   @IsString()
-  snap_id: string;
+  snapchat: string;
 }
 
 export class PhaseOfLifeDto {

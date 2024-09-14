@@ -42,3 +42,52 @@ export interface findOtherUserInterface {
   curr_pol?: PhaseOfLife;
   gradient_num: number;
 }
+
+export const findUserSelect = {
+  id: true,
+  first_name: true,
+  snap_id: true,
+  creation_datetime: true,
+  curr_pol: {
+    id: true,
+    grade_status: true,
+    institution: {
+      id: true,
+      type: true,
+      name: true,
+      waitlist_launch: true,
+    },
+  },
+  deactivation_time: true,
+  yob: true,
+  dob_count: true,
+  first_name_change_count: true,
+  invite_count: true,
+  grade_change_count: true,
+  insti_change_count: true,
+  gender: true,
+  gender_change_count: true,
+  has_not_seen_onboarding_screen: true,
+  is_banned: true,
+  is_deactivated: true,
+  last_name: true,
+  last_name_change_count: true,
+  num_of_coins: true,
+  num_of_flames: true,
+  num_of_friends: true,
+  pending_payments: true,
+  next_polls_in: true,
+  phone_number: {
+    id: true,
+    number: true,
+    gradient_number: true,
+  },
+  profile_pic: true,
+};
+
+export const findUserRelation = {
+  phone_number: true,
+  curr_pol: {
+    institution: true,
+  },
+};

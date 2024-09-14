@@ -37,7 +37,11 @@ import {
 } from '../app.constants';
 import { GenderEnum } from './enums/user.enum';
 import { PhaseOfLife } from '../phase_of_life/entities/phase_of_life.entity';
-import { findOtherUserInterface } from './interfaces/user.interface';
+import {
+  findOtherUserInterface,
+  findUserRelation,
+  findUserSelect,
+} from './interfaces/user.interface';
 import { userAbusiveWords } from './constants/user.constants';
 import { deepCopy } from '../utils/deepcopy.util';
 import { EntityClassOrSchema } from '@nestjs/typeorm/dist/interfaces/entity-class-or-schema.type';
@@ -200,53 +204,12 @@ export class UserService {
           id: In(user_ids),
           ...where_obj,
         },
-        relations: {
-          phone_number: true,
-          curr_pol: {
-            institution: true,
-          },
-        },
-        select: {
-          id: true,
-          first_name: true,
-          creation_datetime: true,
-          curr_pol: {
-            id: true,
-            grade_status: true,
-            institution: {
-              id: true,
-              name: true,
-            },
-          },
-          deactivation_time: true,
-          yob: true,
-          dob_count: true,
-          first_name_change_count: true,
-          gender: true,
-          gender_change_count: true,
-          has_not_seen_onboarding_screen: true,
-          is_banned: true,
-          is_deactivated: true,
-          last_name: true,
-          last_name_change_count: true,
-          num_of_coins: true,
-          num_of_flames: true,
-          num_of_friends: true,
-          pending_payments: true,
-          next_polls_in: true,
-          phone_number: {
-            id: true,
-            number: true,
-            gradient_number: true,
-          },
-          profile_pic: true,
-        },
+        relations: findUserRelation,
+        select: findUserSelect,
       });
-
       for (let i = 0; i < user_objs.length; i++) {
-        result[user_objs[i].id] = this.userObjtoFindOtherUserInterface(
-          user_objs[i],
-        );
+        // @ts-ignore
+        result[user_objs[i].id] = user_objs[i];
       }
     }
 
@@ -255,7 +218,9 @@ export class UserService {
     for (let i = 0; i < user_ids.length; i++) {
       if (result[user_ids[i]]) {
         let user = deepCopy(result[user_ids[i]]);
-        let friend_obj = user;
+        let friend_obj = { ...user };
+
+        friend_obj = this.userObjtoFindOtherUserInterface(user);
 
         if (limited_object) {
           delete friend_obj['gender'];
@@ -263,6 +228,10 @@ export class UserService {
           delete friend_obj['num_of_flames'];
           delete friend_obj['curr_pol'];
         }
+        friend_obj['profile_pic'] = ImagekitCustomTransformer(
+          friend_obj['profile_pic'],
+          {},
+        );
 
         result[user_ids[i]] = friend_obj;
 
@@ -313,53 +282,8 @@ export class UserService {
         where: {
           id: user_id,
         },
-        relations: {
-          phone_number: true,
-          curr_pol: {
-            institution: true,
-          },
-        },
-        select: {
-          id: true,
-          first_name: true,
-          snap_id: true,
-          creation_datetime: true,
-          curr_pol: {
-            id: true,
-            grade_status: true,
-            institution: {
-              id: true,
-              type: true,
-              name: true,
-              waitlist_launch: true,
-            },
-          },
-          deactivation_time: true,
-          yob: true,
-          dob_count: true,
-          first_name_change_count: true,
-          invite_count: true,
-          grade_change_count: true,
-          insti_change_count: true,
-          gender: true,
-          gender_change_count: true,
-          has_not_seen_onboarding_screen: true,
-          is_banned: true,
-          is_deactivated: true,
-          last_name: true,
-          last_name_change_count: true,
-          num_of_coins: true,
-          num_of_flames: true,
-          num_of_friends: true,
-          pending_payments: true,
-          next_polls_in: true,
-          phone_number: {
-            id: true,
-            number: true,
-            gradient_number: true,
-          },
-          profile_pic: true,
-        },
+        relations: findUserRelation,
+        select: findUserSelect,
       });
 
       if (self_user?.phone_number?.gradient_number != null) {
@@ -388,6 +312,8 @@ export class UserService {
 
     // console.log(self_user.phone_number);
 
+    self_user['num_of_yaps'] = self_user['num_of_flames'];
+
     return self_user;
   }
 
@@ -407,7 +333,7 @@ export class UserService {
       const data = allData[i];
 
       if (
-        data.next_poll_time ||
+        data.next_poll_time !== undefined ||
         data.number_of_drips_by ||
         data.number_of_friends_by ||
         data.invite_count_by
@@ -871,7 +797,8 @@ where
   }
 
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
-    let { first_name, gender, last_name, profile_pic, snap_id } = updateUserDto;
+    let { first_name, gender, last_name, profile_pic, snapchat } =
+      updateUserDto;
 
     let is_signup = false;
 
@@ -888,8 +815,8 @@ where
       }
     }
 
-    if (snap_id !== undefined && old_user_obj.snap_id != snap_id) {
-      upsert_obj['snap_id'] = snap_id;
+    if (snapchat !== undefined && old_user_obj.snap_id != snapchat) {
+      upsert_obj['snap_id'] = snapchat == '' ? null : snapchat;
     }
 
     if (last_name !== undefined && old_user_obj.last_name != last_name) {

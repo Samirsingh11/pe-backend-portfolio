@@ -1129,6 +1129,7 @@ with
   async profileSuggestion(
     self_user_id: number,
     profileSuggestionsDto: ProfileSuggestionsDto,
+    only_users = false,
   ) {
     const { pagination_key, other_user_id } = profileSuggestionsDto;
     const key =
@@ -1266,26 +1267,27 @@ with
         new_ids.push(r);
       }
     });
+    if (!only_users) {
+      (searchResult.distinct_number_ids as number[]).map((r) => {
+        if (numberIdToDataDict[r]) {
+          result.results.push({
+            id: r,
+            number: numberIdToDataDict[r].raw_number.toString(),
+            gradient_num: numberIdToDataDict[r].gradient_num,
+            initials: initialsGenerator(null, null, numberIdToDataDict[r].name),
+            is_crossable: true,
+            title: numberIdToDataDict[r].name,
+            profile_pic: null,
+            subtitle: null,
+            is_tick: null,
+          });
 
-    (searchResult.distinct_number_ids as number[]).map((r) => {
-      if (numberIdToDataDict[r]) {
-        result.results.push({
-          id: r,
-          number: numberIdToDataDict[r].raw_number.toString(),
-          gradient_num: numberIdToDataDict[r].gradient_num,
-          initials: initialsGenerator(null, null, numberIdToDataDict[r].name),
-          is_crossable: true,
-          title: numberIdToDataDict[r].name,
-          profile_pic: null,
-          subtitle: null,
-          is_tick: null,
-        });
-
-        if (!prev_idx_dict_number[r]) {
-          new_number_ids.push(r);
+          if (!prev_idx_dict_number[r]) {
+            new_number_ids.push(r);
+          }
         }
-      }
-    });
+      });
+    }
 
     // if (result.results.length < profileSuggestionTotalLen) {
     //   result.results.push({
@@ -1661,15 +1663,42 @@ FROM updt;
   }
 
   async getProductSuggestedUsers(
-    user_id: number,
+    jwtDecoded: jwtResponseInterface,
     pagination_key: number,
     type: MainFeaturesEnum,
+    query: string,
   ) {
-    const data = await this.profileSuggestion(user_id, {
-      other_user_id: user_id,
-      pagination_key: pagination_key,
+    let result: {
+      max_results: number;
+      not_showing_until?: number;
+      pagination_result: number;
+      results: UserTile[];
+    } = {
+      max_results: profileSuggestionSeeAllLimit,
+      pagination_result: profileSuggestionTotalLen,
+      results: [],
+    };
+
+    if (!query) {
+      return await this.profileSuggestion(jwtDecoded.user_id, {
+        other_user_id: jwtDecoded.user_id,
+        pagination_key: pagination_key,
+      });
+    }
+
+    const data = await this.searchService.userSearch(
+      jwtDecoded,
+      query ?? '',
+      '1',
+      pagination_key,
+    );
+
+    Object.keys(data).map((r) => {
+      data[r].result.map((obj) => {
+        result.results.push(obj);
+      });
     });
 
-    return data;
+    return result;
   }
 }

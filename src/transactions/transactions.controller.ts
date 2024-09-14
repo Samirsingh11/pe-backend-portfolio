@@ -76,11 +76,11 @@ export class TransactionsController {
   }
 
   @Post('iap')
-  verifyIap(
+  async verifyIap(
     @Body() data: any,
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
   ) {
-    return this.transactionsService.verifyIAP(
+    return await this.transactionsService.verifyIAP(
       jwtDecoded.user_id,
       data.purchase_details.serverVerificationData,
       data.purchase_details.purchase_id,

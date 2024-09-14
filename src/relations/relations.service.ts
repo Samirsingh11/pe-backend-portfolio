@@ -301,30 +301,24 @@ u1,old_status,u2;`,
         result[self_user_id] != RelationsStatusEnum.approved &&
         response[0].status == RelationsStatusEnum.approved
       ) {
-        await this.relationsRepo.query(
-          `UPDATE user_master set num_of_friends=user_master.num_of_friends+1 where id In (${allUsers.map(
-            (r, idx) => `$${idx + 1}`,
-          )})`,
+        await this.userService.updatePersonalData(
           allUsers,
-        );
-        await this.cacheHelperService.Hincrby(
-          this.cacheHelperService.self_user_data + self_user_id,
-          'num_of_friends',
-          1,
+          [{ number_of_friends_by: 1 }, { number_of_friends_by: 1 }],
+          qq,
         );
       }
 
-      if (
-        result[friend_id] &&
-        result[friend_id] != RelationsStatusEnum.approved &&
-        response[0].status == RelationsStatusEnum.approved
-      ) {
-        await this.cacheHelperService.Hincrby(
-          this.cacheHelperService.self_user_data + friend_id,
-          'num_of_friends',
-          1,
-        );
-      }
+      // if (
+      //   result[friend_id] &&
+      //   result[friend_id] != RelationsStatusEnum.approved &&
+      //   response[0].status == RelationsStatusEnum.approved
+      // ) {
+      //   await this.cacheHelperService.Hincrby(
+      //     this.cacheHelperService.self_user_data + friend_id,
+      //     'num_of_friends',
+      //     1,
+      //   );
+      // }
 
       return response[0].status;
     });
@@ -544,7 +538,7 @@ select * from old_data left join u1 on true left join u2 on true
         break;
     }
 
-    return result;
+    return { relation: result };
   }
 
   async sendBucnhRequest(user_id: number, ids: number[]) {

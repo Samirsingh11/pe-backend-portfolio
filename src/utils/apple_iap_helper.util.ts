@@ -96,7 +96,6 @@ export const recieptExtractPurchaseId = async (payload: any) => {
   if (transactionId != null) {
     const transactionHistoryRequest: TransactionHistoryRequest = {
       sort: Order.DESCENDING,
-      revoked: false,
     };
     let response: HistoryResponse | null = null;
 
@@ -111,9 +110,7 @@ export const recieptExtractPurchaseId = async (payload: any) => {
         transactionHistoryRequest,
         GetTransactionHistoryVersion.V2,
       );
-      console.log(response.appAppleId);
       if (response.signedTransactions) {
-        console.log(await jwtDecode(response.signedTransactions[0]));
         transactions = transactions.concat(
           response.signedTransactions.map((r) => jwtDecode(r)),
         );

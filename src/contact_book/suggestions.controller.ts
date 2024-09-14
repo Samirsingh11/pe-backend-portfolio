@@ -86,9 +86,10 @@ export class suggestionsController {
     @Body() productSuggestions: ProductSuggestions,
   ) {
     return this.contactBookService.getProductSuggestedUsers(
-      jwtDecoded.user_id,
+      jwtDecoded,
       productSuggestions.pagination_key,
       productSuggestions.type,
+      productSuggestions.query,
     );
   }
 }

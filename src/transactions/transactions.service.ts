@@ -1092,11 +1092,11 @@ export class TransactionsService {
         };
       };
     } = {};
-
     const tokenData = await recieptExtractPurchaseId(token);
-
     const product = tokenData.transactions.find(
-      (r) => r.transactionId == purchase_id,
+      (r) =>
+        r.transactionId == purchase_id ||
+        r.originalTransactionId == purchase_id,
     );
 
     if (product.originalTransactionId == tokenData.rootTransactionId) {

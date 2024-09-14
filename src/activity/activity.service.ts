@@ -386,7 +386,7 @@ export class ActivityService {
     feed.map((r) => {
       if (r.type == 'activity') {
         results.results.push({
-          id: Math.floor(Math.random() * 10000) + r.id,
+          id: r.id * 77,
           creation_datetime: feedIdToDataDict[r.id].selection_time,
           hint_text: this.inboxTitleGenerator(
             feedIdToDataDict[r.id].attempter_gender,
@@ -430,7 +430,7 @@ export class ActivityService {
           lastClosingBraceIndex + 1,
         );
         results.results.push({
-          id: Math.floor(Math.random() * 10000) + r.id,
+          id: r.id * 79,
           creation_datetime: notifIdToDataDict[r.id].creation_datetime,
           hint_text: null,
           hint_text_gender: null,

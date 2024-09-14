@@ -75,6 +75,10 @@ export class ProductSuggestions {
   @IsOptional()
   pagination_key: number;
 
+  @IsString()
+  @IsOptional()
+  query: string;
+
   @IsEnum(MainFeaturesEnum)
   type: MainFeaturesEnum;
 }

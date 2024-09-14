@@ -233,23 +233,8 @@ export class QuestionsService {
             activities_options.activity_id = $1
             AND activities_options.id = $2
             AND $2 IS NOT NULL
-            AND activities_options.order IN (
-              SELECT
-                generate_series(
-                  (
-                    SELECT
-                      series_value(shuffle_count)
-                    FROM
-                      curr_ord
-                  ) * 4 - 3,
-                  (
-                    SELECT
-                      series_value(shuffle_count)
-                    FROM
-                      curr_ord
-                  ) * 4
-                )
-            ) RETURNING activities_options.id
+           
+             RETURNING activities_options.id
         ),
         pn_id as (
           select
@@ -445,6 +430,13 @@ export class QuestionsService {
           false,
           qq,
           new Date(),
+        );
+      }
+      if (result.other_user_id) {
+        await this.userService.updatePersonalData(
+          [result.other_user_id],
+          [{ number_of_drips_by: 1 }],
+          qq,
         );
       }
       if (result.other_user_pn_id) {
@@ -2906,6 +2898,11 @@ where
       new Date().getTime(),
     );
     if (result.other_user_id) {
+      await this.userService.updatePersonalData(
+        [result.other_user_id],
+        [{ number_of_drips_by: 1 }],
+        repo,
+      );
       const yapNotif = notificationDataHandler.gotSelectedNotif(
         result.self_user_gender,
         result.self_user_insti_name,

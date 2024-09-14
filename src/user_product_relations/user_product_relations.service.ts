@@ -23,6 +23,7 @@ import {
 } from '../cache_helper/cache_helper.service';
 import { QuestionsService } from '../questions/questions.service';
 import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
+import { UserService } from '../user/user.service';
 
 @Injectable()
 export class UserProductRelationsService {
@@ -32,6 +33,9 @@ export class UserProductRelationsService {
 
     @Inject(forwardRef(() => QuestionsService))
     private readonly questionService: QuestionsService,
+
+    @Inject(forwardRef(() => UserService))
+    private readonly userService: UserService,
 
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
@@ -79,16 +83,10 @@ export class UserProductRelationsService {
     );
 
     if (transactionPlanId == 6) {
-      await queryManager.query(
-        `  
-        UPDATE
-          user_master
-        set
-          next_polls_in = null
-        where
-          id = $1
-        `,
+      await this.userService.updatePersonalData(
         [user_id],
+        [{ next_poll_time: null }],
+        queryManager,
       );
       const notifData = notificationDataHandler.nextSetOfPollsUnlocked();
       await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
