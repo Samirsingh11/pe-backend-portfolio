@@ -1424,7 +1424,7 @@ set
         status: 'success',
         title: 'premium',
         subtitle: '$4.99',
-        time: new Date('2024-09-01T00:00:00.000Z'),
+        time: new Date('2024-09-01T00:00:00.000Z').getTime(),
       },
     ];
   }
