@@ -39,6 +39,7 @@ export class AppController {
       mixPannelToken: '',
       MilisInboxLoadTime: 500,
       inviteImgBaseUrl: 'http://portfolio.example.invalid/',
+      showCanDonate: false,
     };
   }
 
