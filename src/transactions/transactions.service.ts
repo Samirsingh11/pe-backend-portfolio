@@ -1420,33 +1420,11 @@ set
   async transactionHistory(user_id: number) {
     return [
       {
-        id: '123345354',
+        id: '123123123',
         status: 'success',
         title: 'premium',
-        subtitle: '$3.99',
-        time: new Date().getTime(),
-      },
-      {
-        id: '123123123',
-        status: 'failed',
-        title: 'premium',
         subtitle: '$4.99',
-        time: new Date().getTime(),
-      },
-      {
-        id: '123123123',
-        status: 'pending',
-        title: 'premium',
-        subtitle: '$4.99',
-        time: new Date().getTime(),
-      },
-      {
-        id: '123132132',
-        status: 'success',
-        title: 'premium',
-        subtitle: '$67.99',
-        time: new Date().getTime(),
-        invoice: 'abc',
+        time: new Date('2024-09-01T00:00:00.000Z'),
       },
     ];
   }
