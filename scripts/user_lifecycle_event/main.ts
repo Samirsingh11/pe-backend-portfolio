@@ -76,21 +76,10 @@ export enum ElasticSearchEnumValues {
   special_user_scores_idx = 'special_user_scores_idx',
 }
 
-export enum PowerUserEventTypes {
-  premium_purchased,
-  premium_expired,
-  invite_done,
-}
-
 export enum GenderEnum {
   male,
   female,
   nonbinary,
-}
-
-enum UserLifeCycleEvents {
-  new_user = 'new_user',
-  old_user = 'old_user',
 }
 
 const levelsToId = {
@@ -149,7 +138,7 @@ const esClient = new ElasticsearchClient({
   requestTimeout: +process.env.ELASTIC_SEARCH_IND_1_YAP_TIMEOUT,
 });
 
-const enum eventDataListenerNameEnum {
+export enum eventDataListenerNameEnum {
   new_user_event = 'new_user_event',
   notification_event = 'notification_event',
   options_picked_events = 'options_picked_events',
@@ -161,17 +150,119 @@ const enum eventDataListenerNameEnum {
   new_yaps = 'new_yaps',
 }
 
-interface NewUserEventData {
+enum UserLifeCycleEvents {
+  new_user = 'new_user',
+  old_user = 'old_user',
+  gender_change = 'gender_change',
+}
+
+export interface NewUserEventData {
   from_user_id: number;
   from_pn_id: number;
   from_grade: string;
   from_gender: number;
   institution_id: number;
+  event_type: UserLifeCycleEvents;
+}
+
+export interface NotificationEventData {
+  user_id: number;
+  title: string;
+  body: string;
+  notification_data: string;
+  notification_type: string;
+  sendDuringGoldenTime: boolean;
+  bypass_last_notification_send_duration: boolean;
+  retries: number;
+  funcToExec?: (manager, redisClient, esClient) => {};
+}
+
+const stringifyWithFunction = (obj: any): string => {
+  const plainObj = { ...obj };
+
+  if (typeof plainObj.funcToExec === 'function') {
+    plainObj.funcToExec = plainObj.funcToExec.toString() as any;
+  }
+
+  return JSON.stringify(plainObj);
+};
+export interface OptionsPickedEventData {
+  from_number_id: number;
+  number_id: string;
+  time: string;
+  first_distance_key: string;
+  cat_val: string;
+  sub_cat_val: string;
+  picked_from_permanent_boost: boolean;
+}
+
+export interface OptionsSelectedEventData {
+  activity_id: number;
+  self_user_id: number;
+  time: string;
+}
+
+export enum PowerUserEventTypes {
+  product_purchased,
+  product_expired,
+  invite_done,
+}
+
+export interface powerUsereventData {
+  for_number_id: number;
+  event_type: PowerUserEventTypes;
+  invited_number_id?: number;
+}
+
+export enum U2uEventsTypes {
+  profile_seen = 'profile_seen',
+  share_profile = 'share_profile',
+  sentRequest = 'sentRequest',
+  approvedReq = 'approvedReq',
+}
+
+export interface u2uEventsData {
+  from_user_id: number;
+  to_user_id: number;
+  event_type: U2uEventsTypes;
+}
+
+interface deviceEventsInterface {
+  user_id?: number;
+  currentPage: string;
+  eventTIme: string;
+  isAppInForeground: boolean;
+  social_apps: string[];
+  device_id?: string;
+}
+
+interface pollsNew {
+  for_user_id: number;
+}
+interface CreateContactsInterface {
+  for_user_id: number;
+  contacts: any;
 }
 
 type EventDataMapping = {
   [K in eventDataListenerNameEnum]: K extends eventDataListenerNameEnum.new_user_event
     ? NewUserEventData
+    : K extends eventDataListenerNameEnum.notification_event
+    ? NotificationEventData
+    : K extends eventDataListenerNameEnum.options_picked_events
+    ? OptionsPickedEventData[]
+    : K extends eventDataListenerNameEnum.options_selected_events
+    ? OptionsSelectedEventData
+    : K extends eventDataListenerNameEnum.power_user_event
+    ? powerUsereventData
+    : K extends eventDataListenerNameEnum.u2u_events
+    ? u2uEventsData
+    : K extends eventDataListenerNameEnum.new_yaps
+    ? pollsNew
+    : K extends eventDataListenerNameEnum.device_local_events
+    ? deviceEventsInterface
+    : K extends eventDataListenerNameEnum.contacts_save_event
+    ? CreateContactsInterface
     : never;
 };
 
@@ -184,6 +275,25 @@ class App {
     private redisClient: Redis,
     private esClient: ElasticsearchClient,
   ) {}
+
+  async pushEvent<K extends eventDataListenerNameEnum>(
+    event_key: string,
+    event_data_obj: EventDataMapping[K],
+    event_name: K,
+    score = new Date().getTime(),
+  ) {
+    if (event_name != 'device_local_events') {
+      // console.log({ event_name });
+    }
+    const singleDataKey = event_name + event_key + 'data';
+
+    const members = [
+      !Number.isNaN(score) ? new Date().getTime() : score,
+      event_key,
+    ];
+    await this.redisClient.set(singleDataKey, JSON.stringify(event_data_obj));
+    await this.redisClient.zadd(event_name, ...members);
+  }
 
   async start() {
     const set = eventDataListenerNameEnum.new_user_event;
@@ -247,7 +357,11 @@ class App {
       allGradesDict[r] = 1;
     });
 
-    const nearGrades = [...currGrade, ...measure[institutionType][currGrade]];
+    // console.log({ allGrades }, { allGradesDict });
+
+    const nearGrades = [currGrade, ...measure[institutionType][currGrade]];
+
+    // console.log({ nearGrades });
 
     const allOrderedGrades = nearGrades;
 
@@ -275,6 +389,7 @@ class App {
       )[0];
 
       if (lastItem) {
+        // console.log({ lastItem });
         const singleDataKey = this.mainForRedis + lastItem + 'data';
         const eventData: {
           from_user_id: number;
@@ -286,10 +401,14 @@ class App {
         } = JSON.parse(await this.redisClient.get(singleDataKey));
         const allGrades = this.getPlusMinus1Grade(eventData.from_grade);
 
+        // console.log({ eventData });
+
         let paramsn = 0;
 
         const paramsStr = [];
         const params = [];
+
+        // console.log({ allGrades });
 
         if (eventData.event_type == UserLifeCycleEvents.new_user) {
           [1, 2, 3].map((categories_id) => {
@@ -297,7 +416,7 @@ class App {
               [GenderEnum.female, GenderEnum.male, GenderEnum.nonbinary].map(
                 (gender) => {
                   paramsStr.push(
-                    `$${++paramsn},$${++paramsn},$${++paramsn},$${++paramsn}`,
+                    `($${++paramsn}::integer,$${++paramsn}::integer,$${++paramsn}::varchar,$${++paramsn}::integer)`,
                   );
                   params.push(
                     ...[categories_id, eventData.from_pn_id, grade, gender],
@@ -312,10 +431,10 @@ class App {
           with
           to_insert_data as (
             select
-              cat_id,
-              for_pn_id,
-              grade,
-              gender
+              dd.cat_id,
+              dd.for_pn_id,
+              dd.grade,
+              dd.gender
             from
               (
                 VALUES
@@ -331,32 +450,48 @@ class App {
             main_category_id,
             for_pn_id,
             from_grade,
-            from_gender
+            from_gender,
+            choses,
+            total_picked
           )
         select
           cat_id,
           for_pn_id,
           grade,
-          gender
+          gender,
+          false,
+            COALESCE(
+            (select
+                pntp.total_picked
+              from
+                phone_number_total_picked pntp
+              where
+                pntp.phone_number_id = for_pn_id
+                and pntp.type=CONCAT(cat_id,null)
+            )
+            ,0)
         from
           to_insert_data
+          ON CONFLICT (for_pn_id,from_grade,from_gender, main_category_id, choses) 
+            WHERE sub_category_id IS NULL 
+            DO NOTHING;
                   `,
               params,
             );
             const topThreeUsersIds = await this.getTopMutualsUsers(
               eventData.from_user_id,
               eventData.institution_id,
-              allGrades.allOrderedGrades,
+              allGrades.nearGrades,
               eventData.from_gender,
               5,
             );
-            // create u2u score based on top users
 
             if (topThreeUsersIds?.user_ids?.length) {
               await this.createU2uEntriesBasedOnTopUsers(
                 eventData.from_user_id,
                 topThreeUsersIds.user_ids,
                 topThreeUsersIds.userScoreDict,
+                allGrades.nearGrades,
               );
               await this.redisClient.setex(
                 `top_three_users_${eventData.from_user_id}`,
@@ -368,9 +503,11 @@ class App {
             await this.esClient.updateByQuery({
               index: ElasticSearchEnumValues.global_scores_idx,
               script: {
-                source: 'ctx._source.on_app_id = params.on_app_id;',
+                source:
+                  'ctx._source.on_app_id = params.on_app_id;ctx._source.gi=params.gender',
                 params: {
                   on_app_id: eventData.from_user_id,
+                  gender: eventData.from_gender,
                 },
               },
               query: {
@@ -383,9 +520,11 @@ class App {
             await this.esClient.updateByQuery({
               index: ElasticSearchEnumValues.special_user_scores_idx,
               script: {
-                source: 'ctx._source.on_app_id = params.on_app_id;',
+                source:
+                  'ctx._source.on_app_id = params.on_app_id;ctx._source.gi=params.gender',
                 params: {
                   on_app_id: eventData.from_user_id,
+                  gender: eventData.from_gender,
                 },
               },
               query: {
@@ -395,14 +534,27 @@ class App {
               },
             });
           });
-        } else {
+
+          await this.pushEvent<eventDataListenerNameEnum.power_user_event>(
+            `new_user_power_user_event_${
+              eventData.from_user_id
+            }_${Math.random()}`,
+            {
+              event_type: PowerUserEventTypes.product_purchased, // new user
+              for_number_id: eventData.from_pn_id,
+              invited_number_id: null,
+            },
+            eventDataListenerNameEnum.power_user_event,
+            new Date().getTime(),
+          );
+        } else if (eventData.event_type == UserLifeCycleEvents.gender_change) {
           // update global es
           await this.esClient.updateByQuery({
             index: ElasticSearchEnumValues.global_scores_idx,
             script: {
-              source: 'ctx._source.on_app_id = params.on_app_id;',
+              source: 'ctx._source.gender=params.gender',
               params: {
-                on_app_id: null,
+                gender: eventData.from_gender,
               },
             },
             query: {
@@ -415,9 +567,9 @@ class App {
           await this.esClient.updateByQuery({
             index: ElasticSearchEnumValues.special_user_scores_idx,
             script: {
-              source: 'ctx._source.on_app_id = params.on_app_id;',
+              source: 'ctx._source.gender=params.gender',
               params: {
-                on_app_id: null,
+                gender: eventData.from_gender,
               },
             },
             query: {
@@ -426,6 +578,77 @@ class App {
               },
             },
           });
+        } else {
+          // reset phone number data
+          const items = lastItem.split('_');
+          const deleteToken = items[items.length - 1];
+          const result = (
+            await this.dataSource.query(
+              `
+            select
+              um.id
+            from
+              user_master um
+            where
+              um.id = $1
+              and um.delete_token = $2
+            `,
+              [eventData.from_user_id, deleteToken],
+            )
+          )[0]?.id;
+          if (result.id) {
+            await this.dataSource.query(
+              `
+              UPDATE
+                phone_number
+              set
+                last_activity_fetch_time = null,
+                last_inbox_fetch_time = null,
+                last_delete_time = now(),
+                unseen_inbox_count = 0,
+                gradient_number = gradient_numbers_generator_random(),
+                total_special_permanent_picked = Math.max(0, phone_number.total_special_permanent_picked -10)
+              where
+                id = $1
+            `,
+              [eventData.from_pn_id],
+            );
+
+            // update global es
+            await this.esClient.updateByQuery({
+              index: ElasticSearchEnumValues.global_scores_idx,
+              script: {
+                source:
+                  'ctx._source.on_app_id = params.on_app_id;ctx._source.gender=null',
+                params: {
+                  on_app_id: null,
+                },
+              },
+              query: {
+                term: {
+                  number_id: eventData.from_pn_id,
+                },
+              },
+            });
+            // update special user es
+            await this.esClient.updateByQuery({
+              index: ElasticSearchEnumValues.special_user_scores_idx,
+              script: {
+                source:
+                  'ctx._source.on_app_id = params.on_app_id;ctx._source.gender=null',
+                params: {
+                  on_app_id: null,
+                },
+              },
+              query: {
+                term: {
+                  number_id: eventData.from_pn_id,
+                },
+              },
+            });
+
+            await this.removeRelation(eventData.from_user_id);
+          }
         }
 
         await this.redisClient.zrem(this.appName, lastItem);
@@ -435,35 +658,103 @@ class App {
       }
     }
   }
+  async removeRelation(user_id: number) {
+    try {
+      await this.esClient.updateByQuery({
+        index: ElasticSearchEnumValues.relations_idx,
+        body: {
+          script: {
+            source: `
+              for (int i = 0; i < ctx._source.friends.size(); i++) {
+                if (ctx._source.friends[i].friend_id == params.friendId) {
+                  ctx._source.friends.remove(i);
+                  break; // Exit loop after removing the element
+                }
+              }
+            `,
+            params: {
+              friendId: user_id,
+            },
+          },
+          query: {
+            bool: {
+              must: [
+                {
+                  nested: {
+                    path: 'friend',
+                    query: {
+                      bool: {
+                        must: [{ term: { 'friends.friend_id': user_id } }],
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    } catch (_) {}
+  }
+
+  exponentialNormalize(value: number, min: number, max: number, exp = 2) {
+    let scaled = (value - min) / (max - min);
+
+    let transformed = Math.pow(scaled, exp);
+
+    return transformed;
+  }
+
+  calculatePercentage(
+    maxValue = 25,
+    min_value = 5,
+    index: number,
+    devider: number,
+  ) {
+    if (index < min_value) index = min_value;
+    if (index > maxValue) index = maxValue;
+
+    return this.exponentialNormalize(index / (maxValue / devider), 0, devider);
+  }
 
   async createU2uEntriesBasedOnTopUsers(
     self_user_id: number,
     user_ids: number[],
     mutualsDict: {},
+    nearGrades: string[],
   ) {
     if (!user_ids.length) {
       return;
     }
+
+    let paramn = 1;
     const allEntries = await this.dataSource.query(
       `
-      select
-        u2u.user_1_id,
-        u2u.to_pn_id,
-        u2u.score,
-        u2u.question_category_id,
-        u2u.question_subcategory_id,
-        qsc.val as sub_cat_val
-      from
-        user2_user_data u2u
-        inner join question_category qc on qc.id = u2u.question_category_id
-        and qc.val In ('general')
-        inner join question_sub_category qsc on qsc.id = u2u.question_subcategory_id
-      where
-        u2u.user_1_id In (${user_ids.map((r, idx) => `$${idx + 1}`)})
-        and u2u.inactive is not true
-        and question_subcategory_id is not null
+         select
+          u2u.user_1_id,
+          u2u.to_pn_id,
+          u2u.score,
+          u2u.question_category_id,
+          u2u.question_subcategory_id,
+          qsc.val as sub_cat_val
+        from
+          user2_user_data u2u
+          inner join question_category qc on qc.id = u2u.question_category_id
+          and qc.val In ('general')
+          inner join question_sub_category qsc on qsc.id = u2u.question_subcategory_id
+          left join user_master um on um.phone_number_id=u2u.to_pn_id
+          left join phase_of_life pol on pol.id=um.curr_pol_id 
+          left join contact_book cb on cb.user_id=$1 and cb.phone_number_id=u2u.to_pn_id
+        where
+          u2u.user_1_id In (${user_ids.map((r, idx) => `$${++paramn}`)})
+          and u2u.inactive is not true
+          and question_subcategory_id is not null
+          and u2u.shared is not true
+          and CASE WHEN um.id is not null and pol.grade_status IN (${nearGrades.map(
+            (r) => `$${++paramn}`,
+          )}) THEN true WHEN um.id is null and cb.id is not null then TRUE ELSE FALSE END
       `,
-      user_ids,
+      [self_user_id, ...user_ids, ...nearGrades],
     );
 
     const userToScoreDict = {};
@@ -474,7 +765,13 @@ class App {
 
     const idToValMap = {};
 
-    const maxMutuals = 25;
+    let maxMutuals = -Infinity;
+    let minValue = Infinity;
+
+    Object.keys(mutualsDict).map((r) => {
+      maxMutuals = mutualsDict[r] > maxMutuals ? mutualsDict[r] : maxMutuals;
+      minValue = mutualsDict[r] < minValue ? mutualsDict[r] : minValue;
+    });
 
     allEntries.map((r) => {
       idToValMap[r.question_subcategory_id] = r.sub_cat_val;
@@ -484,11 +781,21 @@ class App {
       ) {
         userToScoreDict[r.question_subcategory_id + '_____' + r.to_pn_id] = 0;
       }
-      let mutuals = Math.max(maxMutuals, mutualsDict[r.user_1_id]);
+      let mutuals = Math.min(maxMutuals, mutualsDict[r.user_1_id]);
       mutuals = mutuals == 0 ? 1 : mutuals;
-      const percentage = perBlock * Math.ceil(mutuals / (maxMutuals / devider));
-      userToScoreDict[r.question_subcategory_id + '_____' + r.to_pn_id] +=
-        r.score * percentage;
+      const percentage = this.calculatePercentage(
+        maxMutuals,
+        minValue,
+        mutuals,
+        3,
+      );
+
+      userToScoreDict[r.question_subcategory_id + '_____' + r.to_pn_id] =
+        Math.max(
+          userToScoreDict[r.question_subcategory_id + '_____' + r.to_pn_id] ??
+            0,
+          Number((r.score * percentage).toFixed(2)),
+        );
     });
 
     const paramsStr = [];
@@ -505,16 +812,18 @@ class App {
       redisData[subCatVal].push(...[userToScoreDict[r], r.split('_____')[1]]);
 
       paramsStr.push(
-        `($${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN})`,
+        `($${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN}, $${++paramsN},true)`,
       );
-      params.push([
-        self_user_id,
-        r.split('_____')[1],
-        Math.floor(userToScoreDict[r]),
-        userToScoreDict[r],
-        allEntries[0].question_category_id,
-        r.split('_____')[0],
-      ]);
+      params.push(
+        ...[
+          self_user_id,
+          r.split('_____')[1],
+          Math.floor(userToScoreDict[r]),
+          userToScoreDict[r],
+          allEntries[0].question_category_id,
+          r.split('_____')[0],
+        ],
+      );
     });
 
     if (paramsStr.length) {
@@ -528,7 +837,8 @@ class App {
               count,
               score,
               question_category_id,
-              question_subcategory_id
+              question_subcategory_id,
+              shared
             )
           VALUES
             ${paramsStr.join(',')}
@@ -553,7 +863,7 @@ class App {
     fromGender: GenderEnum,
     size = 5,
   ) {
-    const topUsersContacts = await this.esClient.search({
+    const query = {
       index: ElasticSearchEnumValues.ci_idx,
       size: 0,
       query: {
@@ -578,7 +888,9 @@ class App {
           },
         },
       },
-    });
+    };
+
+    const topUsersContacts = await this.esClient.search(query);
 
     const userScoreDict = {};
 
@@ -610,7 +922,7 @@ class App {
 
     // 0 to 25 (devided in 5 mutuals batch) 0 to 100
 
-    const result = await this.esClient.search({
+    const otherQuery = {
       index: ElasticSearchEnumValues.user_idx,
       size: size,
       _source: ['id'],
@@ -623,6 +935,8 @@ class App {
                   terms: {
                     id: Object.keys(userScoreDict),
                   },
+                },
+                {
                   term: {
                     insti_id: institutionId,
                   },
@@ -642,7 +956,7 @@ class App {
                               score *= params.gradeToScoreDict[doc['grade'].value];
                           }
                       }
-                      if(params.genderDecayScores.containsKey[doc['gender'].value]){
+                      if(params.genderDecayScores.containsKey(doc['gender'].value)){
                         score *= params.genderDecayScores[doc['gender'].value]
                       }else{
                         score *= 0.5
@@ -668,13 +982,18 @@ class App {
           },
         },
       ],
-    });
+    };
 
-    const user_ids = [];
+    const result = await this.esClient.search(otherQuery);
+
+    let user_ids = [];
+    const newUserScoreDict = {};
     result.hits.hits.map((r) => {
       user_ids.push(r._source['id']);
+      newUserScoreDict[r._source['id']] = r._score;
     });
-    return { user_ids, userScoreDict };
+    user_ids = user_ids.slice(0, 4);
+    return { user_ids, userScoreDict: newUserScoreDict };
   }
   getProductBoostEndTime(product: string, time?: string) {
     if (time) {

@@ -37,6 +37,9 @@ import { MainFeaturesEnum } from '../features/enums/features.enum';
 import { User } from '../user/entities/user.entity';
 import { CacheHelperService } from '../cache_helper/cache_helper.service';
 import { oneDayMilis } from '../utils/expiry_time.util';
+import { ElasticSearchEnumValues } from '../search/enums/search.enum';
+import { ActivitiesOptions } from './entities/activities_options.entity';
+import { KeyVault } from '../utils/key_vault/entities/key_vault.entity';
 
 const totalInboxLen = 15;
 const totalInboxFriendsLen = 10;
@@ -44,8 +47,8 @@ const totalInboxFriendsLen = 10;
 @Injectable()
 export class ActivityService {
   constructor(
-    @InjectRepository(Activity)
-    private readonly activityRepo: Repository<Activity>,
+    // @InjectRepository(ActivitiesOptions)
+    // private readonly activityOptionsRepo: Repository<ActivitiesOptions>,
 
     @Inject(forwardRef(() => SearchService))
     private readonly searchService: SearchService,
@@ -61,6 +64,9 @@ export class ActivityService {
 
     @Inject(forwardRef(() => UserProductRelationsService))
     private readonly userProductRelationsService: UserProductRelationsService,
+
+    @InjectRepository(User)
+    private readonly activityRepo: Repository<User>,
   ) {}
 
   inboxTitleGenerator(gender: GenderEnum, gradeStatus: GradeStatusEnum) {
@@ -91,14 +97,39 @@ export class ActivityService {
       ];
     } = { total_results: totalInboxLen, results: [] };
 
+    const phone_number_id = (
+      await this.activityRepo.query(
+        `
+        select
+            um.phone_number_id
+          from
+            user_master um
+          where
+            um.id = $1
+      `,
+        [user_id],
+      )
+    )?.[0]?.phone_number_id;
+
+    const inboxIds = await this.searchService.getInbox(
+      user_id,
+      phone_number_id,
+      pagination_key ? new Date(pagination_key).getTime() : null,
+    );
+
+    if (!inboxIds?.length) {
+      return response;
+    }
+
     let data = await this.activityRepo.query(
       `
     select
      aa.id,
-    aa.creation_datetime,
+     aa.creation_datetime,
      um.gender,
      pol.grade_status,
-     aa.has_not_seen
+     aa.has_not_seen,
+     pnr.unseen_inbox_count
      
      from activity aa
      inner join activities_options ao on ao.activity_id = aa.id
@@ -107,22 +138,21 @@ export class ActivityService {
      inner join user_master um on um.id = aa.attempter_user_id
      and um.is_banned is not true and um.is_deactivated is not true
      
+     inner join user_master self_um on self_um.id=$1
+     inner join phone_number pnr on pnr.id=self_um.phone_number_id
+     
      inner join phase_of_life pol on pol.id=um.curr_pol_id
 
-     ${
-       pagination_key
-         ? `where aa.creation_datetime < '${new Date(
-             pagination_key,
-           ).toISOString()}'`
-         : ``
-     }
+     where aa.id IN (${inboxIds.map((r, idx) => `$${idx + 2}`)})
 
      order by aa.creation_datetime desc
 
      limit ${totalInboxLen}
       `,
-      [user_id],
+      [user_id, ...inboxIds],
     );
+
+    const unseenInboxCount = data[0]?.unseen_inbox_count ?? 0;
 
     data.map((r) => {
       response.results.push({
@@ -134,10 +164,10 @@ export class ActivityService {
       });
     });
 
-    response.count = response.results.length;
+    response.count = unseenInboxCount;
 
     // for auto refetch send true or not
-    await this.setLastActivityFetchTime(user_id, new Date(), false);
+    await this.setLastActivityFetchTime(user_id, new Date(), false, true);
 
     return response;
   }
@@ -223,7 +253,7 @@ export class ActivityService {
       where
         id = (
           select
-            id
+            um.phone_number_id
           from
             user_master um
           where
@@ -262,7 +292,7 @@ export class ActivityService {
     user_id: number,
     inboxFriendsPagination: InboxFriendsPagination,
   ) {
-    console.log({ inboxFriendsPagination });
+    // console.log({ inboxFriendsPagination });
     const { pagination_key } = inboxFriendsPagination;
     const { activity, inbox } = await this.hasData(user_id);
     const results: {
@@ -591,6 +621,7 @@ export class ActivityService {
       attempter_gender?: number;
       title?: string;
       image_url?: string;
+      emoji?: string;
       to_invite?: boolean;
       options?: {
         id?: number;
@@ -625,7 +656,8 @@ export class ActivityService {
       ao.user_id,
       ao.contact_id,
       ao.selected,
-      ao.influencer_id
+      ao.influencer_id,
+      qq.emoji
     from
       activity aa
       inner join activities_options ao_selected on ao_selected.activity_id = aa.id
@@ -652,10 +684,36 @@ export class ActivityService {
     data = data.sort((a, b) => a.order - b.order);
 
     if (data[0].has_not_seen) {
-      await this.activityRepo.query(
-        `UPDATE activity set has_not_seen=null where id=$1`,
-        [getPollDataDto.activity_id],
-      );
+      await this.activityRepo.manager.transaction(async (qq) => {
+        await qq.query(
+          `
+          UPDATE
+            phone_number
+          set
+            unseen_inbox_count = GREATEST(coalesce(phone_number.unseen_inbox_count, 0) - 1,0)
+          where
+            id = (
+              select
+                um.phone_number_id
+              from
+                user_master um
+              where
+                um.id = $1
+            )
+          `,
+          [user_id],
+        );
+        await qq.query(`UPDATE activity set has_not_seen=null where id=$1`, [
+          getPollDataDto.activity_id,
+        ]);
+        await this.searchService.UpsertDocument(
+          {
+            id: getPollDataDto.activity_id,
+            has_seen: true,
+          },
+          ElasticSearchEnumValues.activity_idx,
+        );
+      });
     }
 
     let userIdsTofetchDataForSet = new Set();
@@ -698,7 +756,8 @@ export class ActivityService {
           : null;
       response = {
         id: singleData.id,
-        image_url: AllEmojis[Math.floor(AllEmojis.length * Math.random())],
+        emoji: singleData.emoji,
+        image_url: null,
         title: user_data_dict[singleData.attempter_user_id]
           ? this.inboxTitleGenerator(
               user_data_dict[singleData.attempter_user_id].gender,
@@ -881,8 +940,6 @@ export class ActivityService {
         user_id,
         new Date(activityLastFetchTime).getTime(),
       );
-
-    console.log({ esResult });
 
     return { inbox: +inbox, activity: +esResult };
   }

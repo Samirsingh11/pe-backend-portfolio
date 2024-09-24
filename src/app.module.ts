@@ -1,4 +1,5 @@
 import {
+  Inject,
   MiddlewareConsumer,
   Module,
   NestModule,
@@ -32,7 +33,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { Constants } from './auth/constants/jwt_constants.constant';
 import { RelationsModule } from './relations/relations.module';
 import { SearchModule } from './search/search.module';
-import { LoggerModule } from '../lib';
+import { LoggerFactory, LoggerFactoryIoCAnchor, LoggerModule } from '../lib';
 import { UserProductRelationsModule } from './user_product_relations/user_product_relations.module';
 import { TransactionsModule } from './transactions/transactions.module';
 import { FeaturesModule } from './features/features.module';
@@ -52,13 +53,16 @@ import { KeyVaultController } from './utils/key_vault/key_vault.controller';
 import { SlackHelperModule } from './slack_helper/slack_helper.module';
 import { ConstantsModule } from './constants/constants.module';
 import { LoggerMiddleware } from './middlewares/logger_middleware';
+import { Activity } from './activity/entities/activity.entity';
+import { ActivitiesOptions } from './activity/entities/activities_options.entity';
 
-let caFile = Buffer.from(configService.getValue('SERVER_CA_PEM'), 'utf-8');
+export let globalLogger: ReturnType<LoggerFactory['generate']>;
 
-console.log(
-  configService.getValue('REDIS_YAP_IND_1_MASTER_HOST'),
-  configService.getValue('REDIS_YAP_IND_1_AUTH_TOKEN'),
-);
+export function initGlobalLogger(loggerFactory: LoggerFactory) {
+  globalLogger = loggerFactory.generate({
+    issuerFilename: 'global',
+  });
+}
 
 @Module({
   imports: [
@@ -159,8 +163,20 @@ console.log(
     },
   ],
 })
-export class AppModule implements NestModule {
+export class AppModule implements NestModule, OnModuleInit {
+  constructor(
+    @Inject(LoggerFactoryIoCAnchor) private loggerFactory: LoggerFactory,
+  ) {}
+
+  onModuleInit() {
+    initGlobalLogger(this.loggerFactory);
+  }
+
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(CryptoMiddleware, LoggerMiddleware).forRoutes('*');
   }
+
+  private logger = this.loggerFactory.generate({
+    issuerFilename: __filename,
+  });
 }

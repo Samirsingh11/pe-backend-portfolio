@@ -92,8 +92,8 @@ export class ContactBookService {
       `${Math.random()}_${jwtDecoded.user_id}`,
       { contacts: createContactsInfoDto, for_user_id: jwtDecoded.user_id },
       eventDataListenerNameEnum.contacts_save_event,
-      jwtDecoded.user.onboarding
-        ? new Date().getTime() + 60 * 1000
+      jwtDecoded.user.onboarding || !createContactsInfoDto.force
+        ? new Date().getTime() + 60 * 1000 // a minute delay for sync prioritising new user
         : new Date().getTime(),
     );
 
@@ -601,6 +601,7 @@ with
     req?: any,
     resultsLength = 15,
     doGradeSorting = true,
+    fromSuggestion = false,
   ) {
     if (req) {
       await redDotHeadersHandler(user_id, this.searchService, req);
@@ -726,6 +727,16 @@ with
 
     if (types.length) {
       result[types[types.length - 1]]['continuous'] = true;
+    }
+
+    if (fromSuggestion) {
+      Object.keys(result).map((r) => {
+        result[r]?.results?.map((_, idx) => {
+          if (result[r]?.results[idx].subtitle == '') {
+            result[r].results[idx].subtitle = null;
+          }
+        });
+      });
     }
 
     return result;
@@ -964,6 +975,7 @@ with
     jwtDecoded: jwtResponseInterface,
     suggestionsPaginationDto: SuggestionsPaginationDto,
     req: any,
+    fromSuggestion = false,
   ) {
     if (req) {
       await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
@@ -1068,6 +1080,14 @@ with
 
     if (new_ids.length) {
       await this.cacheHelperService.Lpush(key, new_ids, 20, true);
+    }
+
+    if (fromSuggestion) {
+      result?.map((_, idx) => {
+        if (result?.[idx]?.subtitle == '') {
+          result[idx].subtitle = null;
+        }
+      });
     }
 
     return result;
@@ -1483,12 +1503,14 @@ with
     DO UPDATE SET
       invite_from_data = jsonb_set(
         phone_invite_data.invite_from_data,
-        ARRAY[(SELECT grade::text FROM updt), (SELECT gender::text FROM updt)],
-        to_jsonb(
-          (COALESCE(
-            (phone_invite_data.invite_from_data -> (select grade::text from updt) ->> (select gender from updt))::int,
+        ARRAY[(SELECT grade::text FROM updt)],
+        jsonb_set(
+        COALESCE(phone_invite_data.invite_from_data->(SELECT grade::text FROM updt), '{}'::jsonb),
+        ARRAY[(SELECT gender::text FROM updt)],
+          to_jsonb(COALESCE(
+            (phone_invite_data.invite_from_data -> (select grade::text from updt)::text ->> (select gender from updt)::text)::int,
             0
-          ) + 1)::text
+          ) + 1)
         )
       )
   )

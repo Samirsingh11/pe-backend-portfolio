@@ -23,7 +23,7 @@ export class ActivitiesOptions {
 
   @ManyToOne(() => Activity)
   @JoinColumn({ name: 'activity_id' })
-  activity: Activity;
+  activity: any;
 
   // option_type -> 4 bytes
   @Column({

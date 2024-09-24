@@ -28,12 +28,19 @@ export enum eventDataListenerNameEnum {
   new_yaps = 'new_yaps',
 }
 
+export enum UserLifeCycleEvents {
+  new_user = 'new_user',
+  old_user = 'old_user',
+  gender_change = 'gender_change',
+}
+
 export interface NewUserEventData {
   from_user_id: number;
   from_pn_id: number;
   from_grade: string;
   from_gender: number;
   institution_id: number;
+  event_type: UserLifeCycleEvents;
 }
 
 export interface NotificationEventData {
@@ -62,6 +69,9 @@ export interface OptionsPickedEventData {
   number_id: string;
   time: string;
   first_distance_key: string;
+  cat_val: string;
+  sub_cat_val: string;
+  picked_from_permanent_boost: boolean;
 }
 
 export interface OptionsSelectedEventData {
@@ -101,6 +111,7 @@ interface deviceEventsInterface {
   eventTIme: string;
   isAppInForeground: boolean;
   social_apps: string[];
+  device_id?: string;
 }
 
 interface pollsNew {
@@ -522,12 +533,10 @@ export class CacheHelperService implements OnModuleInit {
       !Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
-    if (event_name != 'device_local_events') {
+    if (event_name == eventDataListenerNameEnum.options_picked_events) {
     }
-    await this.cacheManager.set(
-      singleDataKey,
-      stringifyWithFunction(event_data_obj),
-    );
+
+    await this.cacheManager.set(singleDataKey, JSON.stringify(event_data_obj));
     await this.cacheManager.zadd(event_name, ...members);
   }
 

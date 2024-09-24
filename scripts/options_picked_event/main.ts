@@ -134,6 +134,9 @@ interface OptionsPickedEventData {
   number_id: string;
   time: string;
   first_distance_key: string;
+  cat_val: string;
+  sub_cat_val: string;
+  picked_from_permanent_boost: boolean;
 }
 
 type EventDataMapping = {
@@ -141,8 +144,8 @@ type EventDataMapping = {
     ? NewUserEventData
     : K extends eventDataListenerNameEnum.notification_event
     ? NotificationEventData
-    : K extends eventDataListenerNameEnum.options_picked_events[]
-    ? OptionsPickedEventData
+    : K extends eventDataListenerNameEnum.options_picked_events
+    ? OptionsPickedEventData[]
     : never;
 };
 
@@ -203,17 +206,19 @@ class App {
       if (lastItem) {
         // update last_datetime, count
         // update count in u2u
-
         const singleDataKey = this.mainForRedis + lastItem + 'data';
-        //! assuming only from special people are comming here
-        const eventData: {
-          from_number_id: string;
-          number_id: string;
-          time: string;
-          first_distance_key: string;
-        }[] = JSON.parse(await this.redisClient.get(singleDataKey));
+        //! only from special people are comming here
+        const eventData: OptionsPickedEventData[] = JSON.parse(
+          await this.redisClient.get(singleDataKey),
+        );
 
         const bulkOps: {}[] = [];
+
+        const paramsStr = [];
+        let paramsN = 0;
+        const params = [];
+
+        const unq_numbers = {};
 
         const existsCheckPromises = [];
         for (let i = 0; i < eventData.length; i++) {
@@ -224,7 +229,7 @@ class App {
             : false;
 
           if (alreadyIncremented) {
-            return;
+            continue;
           }
 
           await this.redisClient.setex(
@@ -233,8 +238,19 @@ class App {
             1,
           );
 
+          if (update.picked_from_permanent_boost) {
+            if (!unq_numbers[+update.number_id]) {
+              unq_numbers[+update.number_id] = 1;
+              params.push(
+                ...[+update.number_id, update.cat_val, update.sub_cat_val],
+              );
+              paramsStr.push(
+                `($${++paramsN}::int, $${++paramsN}, $${++paramsN})`,
+              );
+            }
+          }
+
           const idToCheck = update.first_distance_key ?? '';
-          // console.log({ idToCheck });
           existsCheckPromises.push(
             esClient
               .exists({
@@ -246,6 +262,7 @@ class App {
                 fallbackId: update.number_id,
                 idToCheck,
                 update,
+                otherData: update,
               })),
           );
         }
@@ -266,44 +283,131 @@ class App {
         //     }));
         // });
 
-        await Promise.all(existsCheckPromises).then((results) => {
-          results.forEach(({ exists, fallbackId, idToCheck, update }) => {
-            let idToUpdate = idToCheck;
+        await Promise.all(existsCheckPromises)
+          .then((results) => {
+            results.forEach(
+              ({ exists, fallbackId, idToCheck, update, otherData }) => {
+                let idToUpdate = idToCheck;
 
-            if (!exists) {
-              idToUpdate = fallbackId;
-            }
+                if (!exists) {
+                  idToUpdate = fallbackId;
+                }
 
-            bulkOps.push(
-              {
-                update: {
-                  _index: ElasticSearchEnumValues.special_user_scores_idx,
-                  _id: idToUpdate,
-                },
-              },
-              {
-                script: {
-                  source: `
+                bulkOps.push(
+                  {
+                    update: {
+                      _index: ElasticSearchEnumValues.special_user_scores_idx,
+                      _id: idToUpdate,
+                    },
+                  },
+                  {
+                    script: {
+                      source: `
                     ctx._source.total_picked += 1;
                     ctx._source.last_picked_time = params.current_time;
                   `,
-                  params: {
-                    current_time: new Date(update.time).getTime(),
+                      params: {
+                        current_time: new Date(update.time).getTime(),
+                      },
+                    },
                   },
-                },
+                );
               },
             );
-          });
-        });
+          })
+          .catch((r) => console.log({ r }));
 
         try {
-          console.log({ bulkOps });
-          if (bulkOps.length) {
-            const response = await this.esClient.bulk(
-              { body: bulkOps },
-              { maxRetries: 10, ignore: [404] },
-            );
-          }
+          await this.dataSource.manager.transaction(async (qq) => {
+            if (paramsStr.length) {
+              await qq.query(
+                `
+             WITH
+          input_data AS (
+            SELECT
+              *
+            FROM
+              (
+                VALUES
+                  ${paramsStr.join(',')}
+              ) AS dd(number_id, cat_val, sub_cat_val)
+          ),
+          updt_phone_number AS (
+            INSERT INTO
+              phone_number_total_picked (
+                phone_number_id,
+                type,
+                total_picked,
+                last_updated_at
+              )
+            select
+              number_id,
+              CONCAT(qc.id,'_', qsc.id),
+              1,
+              now()
+            from
+              input_data
+              left join question_category qc on qc.val = cat_val
+              left join question_sub_category qsc on qsc.val = sub_cat_val ON CONFLICT (phone_number_id, type)
+            DO
+            UPDATE SET
+              total_picked = COALESCE(phone_number_total_picked.total_picked, 0) + 1,
+              last_updated_at = now()
+          ),
+          updt_phone_number_only_cat as (
+            INSERT INTO
+              phone_number_total_picked (
+                phone_number_id,
+                type,
+                total_picked,
+                last_updated_at
+              )
+            select
+              number_id,
+              CONCAT(qc.id,'_', null),
+              1,
+              now()
+            from
+              input_data
+              left join question_category qc on qc.val = cat_val
+              left join question_sub_category qsc on qsc.val = sub_cat_val ON CONFLICT (phone_number_id, type)
+            DO
+            UPDATE SET
+              total_picked = COALESCE(phone_number_total_picked.total_picked, 0) + 1,
+              last_updated_at = now()
+          ),
+          updt_user_preferred_category AS (
+            UPDATE
+              user_preferred_categories
+            SET
+              total_picked = COALESCE(user_preferred_categories.total_picked, 0) + 1
+            FROM
+              input_data
+              JOIN question_category qc ON qc.val = input_data.cat_val
+              left join question_sub_category qsc ON qsc.val = input_data.sub_cat_val
+            WHERE
+              user_preferred_categories.for_pn_id = input_data.number_id
+              AND user_preferred_categories.main_category_id = qc.id
+              and (
+                CASE
+                  WHEN input_data.sub_cat_val is null then true
+                  else user_preferred_categories.sub_category_id = qsc.id
+                END
+              )
+          )
+        SELECT
+          'Updates completed' AS result;
+              `,
+                params,
+              );
+            }
+            if (bulkOps.length) {
+              const response = await this.esClient.bulk(
+                { body: bulkOps },
+                { maxRetries: 10, ignore: [404] },
+              );
+            }
+          });
         } catch (e) {
           throw e;
         }

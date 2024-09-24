@@ -24,6 +24,9 @@ export class suggestionsController {
       undefined,
       undefined,
       req,
+      undefined,
+      undefined,
+      true,
     );
   }
 
@@ -37,6 +40,7 @@ export class suggestionsController {
       jwtDecoded,
       suggestionsPaginationDto,
       req,
+      true,
     );
   }
 
@@ -62,13 +66,13 @@ export class suggestionsController {
     );
   }
 
-  @Post('invite_num')
-  inviteNumber(
-    @JwtProcessed() jwtDecoded: jwtResponseInterface,
-    @Body() inviteUserDto: InviteUserDto,
-  ) {
-    return this.contactBookService.invite(jwtDecoded.user_id, inviteUserDto.id);
-  }
+  // @Post('invite_num')
+  // inviteNumber(
+  //   @JwtProcessed() jwtDecoded: jwtResponseInterface,
+  //   @Body() inviteUserDto: InviteUserDto,
+  // ) {
+  //   return this.contactBookService.invite(jwtDecoded.user_id, inviteUserDto.id);
+  // }
 
   @Get('invite_screen_data')
   getInviteScreenData(@JwtProcessed() jwtDecoded: jwtResponseInterface) {

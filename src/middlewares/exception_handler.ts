@@ -14,9 +14,9 @@ import {
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { AxiosError } from 'axios';
-import { LoggerFactory, LoggerFactoryIoCAnchor } from 'lib';
 import { TypeORMError } from 'typeorm';
 import { configService } from '../utils/config_service.util';
+import { LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {

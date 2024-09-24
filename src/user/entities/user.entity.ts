@@ -51,7 +51,11 @@ export class User {
   last_name_change_count?: number;
 
   // Gender (int4)  -> 4 bytes
-  @Column({ nullable: true, default: null, type: 'int4' })
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+  })
   gender?: number;
 
   // gender_change_count -> 4 bytes
@@ -68,7 +72,11 @@ export class User {
   profile_pic?: string;
 
   // dob (init 4) -> 5 bytes
-  @Column({ nullable: true, default: null, type: 'int4' })
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+  })
   yob?: number;
 
   // dob_count (init 4) -> 5 bytes
@@ -120,12 +128,19 @@ export class User {
   refresh_token?: string;
 
   // phone_number_id (int4) -> 4 bytes
-  @Column({ type: 'int4', nullable: false, unique: true })
+  @Column({
+    type: 'int4',
+    nullable: false,
+    unique: true,
+  })
   phone_number_id?: number;
 
   @OneToOne(() => PhoneNumber, { nullable: false })
   @JoinColumn({ name: 'phone_number_id' })
   phone_number?: PhoneNumber;
+
+  @Column({ nullable: true, default: null, select: false })
+  prev_attached_number_id?: number;
 
   // has_seen_onboarding_screen -> 1 byte
 
@@ -137,7 +152,11 @@ export class User {
   has_not_seen_onboarding_screen?: boolean;
 
   // loc_id -> 4 bytes
-  @Column({ nullable: true, default: null, type: 'int4' })
+  @Column({
+    nullable: true,
+    default: null,
+    type: 'int4',
+  })
   loc_id?: number;
 
   @OneToOne(() => location, { nullable: true })
@@ -167,23 +186,38 @@ export class User {
 
   // curr_pol -> 4 bytes
 
-  @Column({ nullable: true, type: 'int4' })
+  @Column({
+    nullable: true,
+    type: 'int4',
+  })
   curr_pol_id?: number;
 
   @OneToOne(() => PhaseOfLife, { nullable: true })
   @JoinColumn({ name: 'curr_pol_id' })
   curr_pol?: PhaseOfLife;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   insti_change_count: number;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   grade_change_count: number;
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 10 })
   app_version?: string;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   invite_count: number;
 
   @Column({ nullable: true, default: null })
@@ -195,6 +229,9 @@ export class User {
   @Column({ nullable: true, default: null })
   from_waitlist: boolean;
 
+  @Column({ nullable: true, default: null, select: false })
+  delete_token: string;
+
   // create_datetime -> 8 bytes
   @CreateDateColumn()
   creation_datetime?: Date;
@@ -202,9 +239,13 @@ export class User {
   @Column({ nullable: true, default: null })
   joining_notificaton_sent_on: Date;
 
-  @Column({ select: false })
+  @Column({ select: false, transformer: new NullNumberOrmHandler() })
   gradient_num?: number;
 
-  @Column({ nullable: true, default: null })
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   invite_hint_revealed_count: number;
 }

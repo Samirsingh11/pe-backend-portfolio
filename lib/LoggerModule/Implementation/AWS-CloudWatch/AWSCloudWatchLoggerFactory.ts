@@ -15,7 +15,7 @@ import {
 const fsExtra = require('fs-extra');
 const DailyRotateFile = require('winston-daily-rotate-file');
 import * as winston from 'winston';
-import * as WinstonCloudWatch from 'winston-cloudwatch';
+import WinstonCloudwatch, * as WinstonCloudWatch from 'winston-cloudwatch';
 
 export interface AWSCloudWatchLoggerFactoryOptions {
   rootPath: string;
@@ -59,7 +59,7 @@ export class AWSCloudWatchLoggerFactory
       format: format.combine(format.timestamp(), format.json()),
       level: options.level,
       transports: [
-        new WinstonCloudWatch({
+        new WinstonCloudwatch({
           level: options.level,
           logGroupName: options.groupName,
           logStreamName: options.streamName,

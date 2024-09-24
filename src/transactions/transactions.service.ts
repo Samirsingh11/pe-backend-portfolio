@@ -41,9 +41,23 @@ import {
 } from '../utils/apple_iap_helper.util';
 import { JWSRenewalInfoDecodedPayload } from '@apple/app-store-server-library';
 import { expiryTimeCreator } from '../utils/expiry_time.util';
+import {
+  slackChannels,
+  slackShareInstance,
+} from '../utils/slack_share.service';
+import { globalLogger } from '../app.module';
 var iap = require('in-app-purchase');
 const axios = require('axios');
 const qs = require('qs');
+
+const { IncomingWebhook } = require('@slack/webhook');
+
+export enum FrontendTransactionStatus {
+  success,
+  pending,
+  failed,
+  gift,
+}
 
 @Injectable()
 export class TransactionsService {
@@ -1062,6 +1076,18 @@ export class TransactionsService {
         )
       )[0];
 
+      const productData = {
+        purchased: priceFetch.product_name,
+      };
+      await slackShareInstance
+        .sendSlack(productData, slackChannels.slackTransaction, false)
+        .catch((e) =>
+          globalLogger.error(
+            `slack send transaction error: ${JSON.stringify(e)}`,
+            e,
+          ),
+        );
+
       await this.userProductRelationsService.alotProducts(
         transaction_plan_id,
         user_id,
@@ -1417,15 +1443,57 @@ set
     }
   }
 
+  backendTransactionStatusToFrontend(status: TransactionStatusEnum) {
+    switch (status) {
+      case TransactionStatusEnum.COMPLETED:
+        return FrontendTransactionStatus.success;
+      case TransactionStatusEnum.APPROVED:
+        return FrontendTransactionStatus.pending;
+      case TransactionStatusEnum.SUBSCRIPTION_PAYMENT_FAILED:
+        return FrontendTransactionStatus.failed;
+      case TransactionStatusEnum.EXPIRED:
+        return FrontendTransactionStatus.failed;
+    }
+  }
+
   async transactionHistory(user_id: number) {
-    return [
-      {
-        id: '123123123',
-        status: 'success',
-        title: 'premium',
-        subtitle: '$4.99',
-        time: new Date('2024-09-01T00:00:00.000Z').getTime(),
-      },
+    const status = [
+      TransactionStatusEnum.COMPLETED,
+      TransactionStatusEnum.APPROVED,
+      TransactionStatusEnum.SUBSCRIPTION_PAYMENT_FAILED,
+      TransactionStatusEnum.EXPIRED,
     ];
+    const data = await this.transactionRepo.query(
+      `
+          select
+            tt.id,tt.creation_datetime,tt.transaction_success_time,tt.transaction_status,tt.amount
+          from
+            transaction tt
+          where
+            tt.user_id = $1
+            and tt.transaction_status In ($${status.map(
+              (r, idx) => `$${idx + 1}`,
+            )})
+      `,
+      status,
+    );
+    const toReturn: {
+      id: string;
+      status: FrontendTransactionStatus;
+      subtitle: string;
+      time: number;
+    }[] = [];
+
+    data.map((r) => {
+      toReturn.push({
+        id: (r.id * 3).toString(),
+        status: this.backendTransactionStatusToFrontend(r.transaction_status),
+        subtitle: `$${r.amount}`,
+        time: new Date(
+          r.transaction_success_time ?? r.creation_datetime,
+        ).getTime(),
+      });
+    });
+    return toReturn;
   }
 }

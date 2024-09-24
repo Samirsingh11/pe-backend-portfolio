@@ -94,7 +94,7 @@ export class UserProductRelationsService {
         {
           body: notifData.body,
           title: notifData.title,
-          bypass_last_notification_send_duration: false,
+          bypass_last_notification_send_duration: true,
           notification_type: 'shop',
           notification_data: JSON.stringify({
             type: 'shop',

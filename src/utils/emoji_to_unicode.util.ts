@@ -1,6 +1,7 @@
 import { AppConstants, defaultEmojiUrl } from '../app.constants';
 
 export function emojiToUrl(emoji) {
+  return null;
   if (emoji.length === 0) return '';
 
   if (emoji.length === 2) {

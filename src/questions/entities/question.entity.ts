@@ -26,7 +26,7 @@ export class Question {
   })
   image_url?: string;
 
-  @Column({ nullable: false, type: 'varchar', length: 60 })
+  @Column({ nullable: false, type: 'varchar', length: 60, unique: true })
   prompt?: string;
 
   @Column({ nullable: true, default: null, type: 'varchar', length: 50 })

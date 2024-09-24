@@ -8,8 +8,7 @@ import {
 } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import { classToPlain } from 'class-transformer';
-import { LoggerFactory, LoggerFactoryIoCAnchor } from 'lib';
-import { Logger } from '../../lib/index';
+import { Logger, LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib/index';
 import { ConfigService } from '@nestjs/config';
 import { configService } from '../utils/config_service.util';
 

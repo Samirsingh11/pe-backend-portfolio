@@ -37,8 +37,10 @@ export class TransactionsController {
   }
 
   @Post('history')
-  async history(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    return this.transactionsService.transactionHistory(jwtDecoded.user_id);
+  async historyData(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
+    return await this.transactionsService.transactionHistory(
+      jwtDecoded.user_id,
+    );
   }
 
   // @Post('verify')

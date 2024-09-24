@@ -87,6 +87,7 @@ export class AuthController {
     @Body() verifyOtpDto: VerifyOtpDto,
     @Body() any: any,
     @GetHeaderCustom(HeadersKeyEnum.AppVersion) appversion: string,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) device_id: string,
     @Req() req,
   ) {
     const fs = require('fs');
@@ -100,7 +101,12 @@ export class AuthController {
     switch (data.type) {
       case OtpType.SIGNUP:
         // login if number alread exists
-        return await this.userService.userSignup(verifyOtpDto, appversion, req);
+        return await this.userService.userSignup(
+          verifyOtpDto,
+          appversion,
+          device_id,
+          req,
+        );
       case OtpType.LOGIN:
         return await this.userService.login(
           verifyOtpDto.verification_data.phone_number,

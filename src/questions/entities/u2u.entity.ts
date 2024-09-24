@@ -76,6 +76,9 @@ export class User2UserData {
   @Column({ nullable: true, default: null })
   last_reactivation_chance: Date;
 
+  @Column({ nullable: true, default: null })
+  shared: boolean;
+
   @UpdateDateColumn()
   update_datetime: Date;
 

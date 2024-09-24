@@ -4,6 +4,7 @@ import { ImgHelperController } from './img_helper.controller';
 
 @Module({
   controllers: [ImgHelperController],
-  providers: [ImgHelperService]
+  providers: [ImgHelperService],
+  exports: [ImgHelperService],
 })
 export class ImgHelperModule {}

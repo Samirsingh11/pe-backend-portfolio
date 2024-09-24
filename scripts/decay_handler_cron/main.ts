@@ -14,7 +14,7 @@ import { globalAgent } from 'http';
 import * as dotenv from 'dotenv';
 import * as fs from 'fs';
 
-const decayCronInterval = 60 * 60 * 1000; // for dev only will shift to one hour
+const decayCronInterval = 10 * 60 * 1000; // 10 minutes
 const defaultU2uHoursTotalDecay = 12;
 const defaultGlobalHoursTotalDecay = 48;
 
@@ -225,6 +225,7 @@ class App {
             user2_user_data.to_pn_id,
             user2_user_data.question_category_id,
             user2_user_data.question_subcategory_id,
+            user2_user_data.shared,
             qc.val as cat_val,
             qsc.val as sub_cat_val
           from
@@ -234,22 +235,16 @@ class App {
           where
             (
               user2_user_data.chances > 0
-              or (user2_user_data.chances = 0 and user2_user_data.reactivation_chance > 1 and user2_user_data.reactivation_chance < 4)
+              or (user2_user_data.chances = 0 and user2_user_data.reactivation_chance > 1 and user2_user_data.reactivation_chance < 5)
             )
-            and (user2_user_data.inactive is null  OR (user2_user_data.inactive is not null AND user2_user_data.reactivation_chance = 4))
+            and (user2_user_data.inactive is null  OR (user2_user_data.inactive is not null AND user2_user_data.reactivation_chance => 4))
 
         `);
 
-      // user_1_id
-      // to_pn_id
-      // question_category_id
-      // question_subcategory_id
-      // score
-      // chances
-      // reactivation_chance
-
       u2uData.map((r) => {
-        let newScore = r.score * 0.66;
+        let newScore = Number(
+          (r.score * (r.shared == true ? 0.45 : 0.65)).toFixed(2),
+        );
         newScore = newScore < 0.1 ? 0 : newScore;
         if (r.reactivation_chance <= 3) {
           if (r.question_subcategory_id) {
@@ -325,13 +320,13 @@ class App {
           ii.type as insti_type
         from
           user_preferred_categories upc
-          inner join question_sub_category qsc on qsc.id = upc.sub_category_id
+          left join question_sub_category qsc on qsc.id = upc.sub_category_id
           left join user_master um on um.id = upc.for_pn_id
           left join phase_of_life pol on pol.id = um.curr_pol_id
           left join institution ii on ii.id=pol.institution_id
         where
-  (        upc.chances > 0
-              or (upc.chances = 0 and upc.reactivation_chance > 1 and upc.reactivation_chance < 4)
+          (upc.chances > 0
+              or (upc.chances = 0 and upc.reactivation_chance > 1 and upc.reactivation_chance < 5)
               and (upc.inactive is null  OR (upc.inactive is not null AND upc.reactivation_chance = 4))) and upc.choses is not true
 	
         `);
@@ -345,10 +340,23 @@ class App {
       // reactivation_chance
 
       globalData.map((r) => {
-        // decay by .33, 1 score will be decayed by 3 attempts
-        let newScore = r.score * 0.67;
+        let newScore = Number((r.score * 0.67).toFixed(2));
         newScore = newScore < 0.1 ? 0 : newScore;
-        if (r.reactivation_chance < 3) {
+        if (true) {
+          if (r.reactivation_chance >= 4) {
+            bulkOperations.push({
+              delete: {
+                _index: ElasticSearchEnumValues.global_scores_idx,
+                _id: r.for_pn_id + r.sub_cat,
+              },
+            });
+            bulkOperations.push({
+              delete: {
+                _index: ElasticSearchEnumValues.special_user_scores_idx,
+                _id: r.for_pn_id + r.sub_cat + r.from_grade + r.from_gender,
+              },
+            });
+          }
           // bulkOperations.push({
           //   upsert: {
           //     doc: {
@@ -385,12 +393,14 @@ class App {
 
           if (r.sub_category_id) {
             globalParamsStr.push(
-              `($${++globaln}, $${++globaln}, $${++globaln},$${++globaln},$${++globaln},$${++globaln},$${++globaln})`,
+              `($${++globaln}, $${++globaln},$${++globaln}, $${++globaln}, $${++globaln},$${++globaln},$${++globaln},$${++globaln},$${++globaln})`,
             );
 
             globalParams.push(
               ...[
                 r.for_pn_id,
+                r.from_gender,
+                r.from_grade,
                 r.main_category_id,
                 r.sub_category_id,
                 false,
@@ -403,12 +413,14 @@ class App {
             );
           } else {
             globalSubCatNullParamsStr.push(
-              `($${++globalSunCatNulln}, $${++globalSunCatNulln}, $${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln})`,
+              `($${++globalSunCatNulln}, $${++globalSunCatNulln},$${++globalSunCatNulln}, $${++globalSunCatNulln}, $${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln},$${++globalSunCatNulln})`,
             );
 
             globalSubCatNullParams.push(
               ...[
                 r.for_pn_id,
+                r.from_gender,
+                r.from_grade,
                 r.main_category_id,
                 r.sub_category_id,
                 false,
@@ -420,13 +432,6 @@ class App {
               ],
             );
           }
-        } else {
-          bulkOperations.push({
-            delete: {
-              _index: ElasticSearchEnumValues.global_scores_idx,
-              _id: r.for_pn_id + r.sub_cat,
-            },
-          });
         }
       });
 
@@ -458,7 +463,8 @@ class App {
               score = excluded.score,
               chances = excluded.chances,
               update_datetime = now(),
-              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user2_user_data.inactive END
+              inactive = CASE WHEN user2_user_data.reactivation_chance >= 4 THEN true ELSE user2_user_data.inactive END,
+              reactivation_chance = CASE WHEN user2_user_data.reactivation_chance >= 4 THEN 3 ELSE user2_user_data.reactivation_chance END
           `,
             u2uParams,
           );
@@ -488,7 +494,8 @@ class App {
               score = excluded.score,
               chances = excluded.chances,
               update_datetime = now(),
-              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user2_user_data.inactive END
+              inactive = CASE WHEN user2_user_data.reactivation_chance >= 4 THEN true ELSE user2_user_data.inactive END,
+              reactivation_chance = CASE WHEN user2_user_data.reactivation_chance >= 4 THEN 3 ELSE user2_user_data.reactivation_chance END
           `,
             u2uSubCatNullParams,
           );
@@ -502,6 +509,8 @@ class App {
             INSERT INTO
               user_preferred_categories(
                 for_pn_id,
+                from_gender,
+                from_grade,
                 main_category_id,
                 sub_category_id,
                 choses,
@@ -512,14 +521,15 @@ class App {
             VALUES
               ${globalParamsStr.join(
                 ',',
-              )} on conflict (for_pn_id, main_category_id, sub_category_id, choses) where sub_category_id is not null
+              )} on conflict (for_pn_id, from_gender, from_grade, main_category_id, sub_category_id, choses) where sub_category_id is not null
             DO
             UPDATE
             SET
               score = excluded.score,
               chances = excluded.chances,
               update_datetime = now(),
-              inactive = CASE WHEN excluded.score = 0 THEN true ELSE user_preferred_categories.inactive END
+              inactive = CASE WHEN user_preferred_categories.reactivation_chance >= 4 THEN true ELSE user_preferred_categories.inactive END,
+              reactivation_chance = CASE WHEN user_preferred_categories.reactivation_chance >= 4 THEN 3 ELSE user_preferred_categories.reactivation_chance END
           `,
             globalParams,
           );
@@ -530,6 +540,8 @@ class App {
               INSERT INTO
                 user_preferred_categories(
                   for_pn_id,
+                  from_gender,
+                  from_grade,
                   main_category_id,
                   sub_category_id,
                   choses,
@@ -540,24 +552,29 @@ class App {
               VALUES
                 ${globalSubCatNullParamsStr.join(
                   ',',
-                )} on conflict (for_pn_id, main_category_id, choses) where sub_category_id is null
+                )} on conflict (for_pn_id, from_gender, from_grade, main_category_id, choses) where sub_category_id is null
               DO
               UPDATE
               SET
                 score = excluded.score,
                 chances = excluded.chances,
                 update_datetime = now(),
-                inactive = CASE WHEN excluded.score = 0 THEN true ELSE user_preferred_categories.inactive END
+                inactive = CASE WHEN user_preferred_categories.reactivation_chance >= 4 THEN true ELSE user_preferred_categories.inactive END,
+                reactivation_chance = CASE WHEN user_preferred_categories.reactivation_chance >= 4 THEN 3 ELSE user_preferred_categories.reactivation_chance END
             `,
             globalSubCatNullParams,
           );
         }
         // global es (more chances of failure)
-        if (bulkOperations.length)
-          await this.esClient.bulk(
+        if (bulkOperations.length) {
+          const response = await this.esClient.bulk(
             { body: bulkOperations },
             { maxRetries: 10 },
           );
+
+          // const fs = require('fs');
+          // fs.appendFileSync('delete_decay', JSON.stringify(response));
+        }
 
         // u2u redis
         let promises = [];

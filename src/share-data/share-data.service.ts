@@ -2,12 +2,19 @@ import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import { CreateShareDatumDto } from './dto/create-share-datum.dto';
 import { UpdateShareDatumDto } from './dto/update-share-datum.dto';
 import { ContactBookService } from '../contact_book/contact_book.service';
+import {
+  CacheHelperService,
+  eventDataListenerNameEnum,
+} from '../cache_helper/cache_helper.service';
 
 @Injectable()
 export class ShareDataService {
   constructor(
     @Inject(forwardRef(() => ContactBookService))
     private readonly contactBookService: ContactBookService,
+
+    @Inject(forwardRef(() => CacheHelperService))
+    private readonly cacheHelperService: CacheHelperService,
   ) {}
 
   async whichProductToAlot(page: string) {
@@ -22,11 +29,28 @@ export class ShareDataService {
     return product;
   }
 
-  async create(self_user_id: number, createShareDatumDto: CreateShareDatumDto) {
+  async create(
+    self_user_id: number,
+    createShareDatumDto: CreateShareDatumDto,
+    req_time: string,
+  ) {
     const { page_id, raw, resource_id, status, timestamp } =
       createShareDatumDto;
 
-    // as of now only processing invites
+    // TODO setup engagement
+    // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(
+    //   `random_${Math.random()}_${self_user_id}`,
+    //   {
+    //     currentPage: raw + '_' + status,
+    //     eventTIme: req_time,
+    //     isAppInForeground: false,
+    //     social_apps: [],
+    //     device_id: null,
+    //     user_id: self_user_id,
+    //   },
+    //   eventDataListenerNameEnum.device_local_events,
+    //   new Date().getTime(),
+    // );
 
     const isInvite =
       page_id.includes('InviteScreen') || page_id.includes('AddFriendScreen');

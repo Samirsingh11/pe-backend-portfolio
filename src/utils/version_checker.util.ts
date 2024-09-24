@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import { regexConstants } from 'src/auth/constants/regex.constatnts';
+import { regexConstants } from '../auth/constants/regex.constatnts';
 
 export const VersionChecker = (user_version: string, to_check_with: string) => {
   if (

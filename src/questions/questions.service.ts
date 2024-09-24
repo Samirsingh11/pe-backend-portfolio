@@ -42,6 +42,7 @@ import { AllEmojis } from './constants/questions.constants';
 import { ElasticSearchEnumValues } from '../search/enums/search.enum';
 import {
   getProductQuestion,
+  nonSubCategoryInverseSelectionPercetage,
   optionsRecreateTimeForNewUser,
   optionsRecreateTimeForOldUser,
   prevUserStorageTimeInSeconds,
@@ -58,11 +59,12 @@ import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
 import { configService } from '../utils/config_service.util';
 import { emojiToUrl } from '../utils/emoji_to_unicode.util';
+import { globalLogger } from '../app.module';
 
 const randomTypeDataTtl = 24 * 60 * 60 * 1000;
 
-const newUserOptionTtlMaxMinutes = 2 * 60 * 1000;
-const regularOptionTtlMaxMinutes = 5 * 60 * 1000;
+const newUserOptionTtlMaxMinutes = 7 * 60 * 1000;
+const regularOptionTtlMaxMinutes = 15 * 60 * 1000;
 
 export const newUserTime = 24 * 60 * 60 * 1000;
 
@@ -259,6 +261,17 @@ export class QuestionsService {
             left join institution ii on ii.id = pol.institution_id
           where
             ao.id = $2
+        ),
+        updt_unseen_inbox as (
+          UPDATE
+            phone_number
+          set
+            unseen_inbox_count = coalesce(phone_number.unseen_inbox_count, 0) + 1
+          where
+            id = (  select
+                number_id
+              from
+                pn_id)
         ),
         updt_um as (
           UPDATE
@@ -980,21 +993,25 @@ where
     user_id: number,
     is_new_user = false,
     withoutTimeBoost = false,
+    untillTime = 9999999999999999,
   ) {
     // score format epoch upto minutes (8 digits) + frequency
     const prevSuggestedNumbersKey = 'prev_show_users' + user_id;
 
     const now = new Date().getTime();
 
-    const startTime = Math.floor(
-      new Date(now - prevUserStorageTimeInSeconds * 1000).getTime() /
-        (60 * 1000),
-    );
+    untillTime =
+      untillTime != 9999999999999999
+        ? untillTime
+        : Math.floor(
+            new Date(now - prevUserStorageTimeInSeconds * 1000).getTime() /
+              (60 * 1000),
+          );
 
     const users = await this.cacheHelperService.zrange(
       prevSuggestedNumbersKey,
-      startTime,
-      9999999999999999,
+      untillTime,
+      new Date().getTime(),
       true,
       true,
     );
@@ -1023,9 +1040,14 @@ where
       }
     }
 
+    const deleteBeforeTime = Math.floor(
+      new Date(now - prevUserStorageTimeInSeconds * 1000).getTime() /
+        (60 * 1000),
+    );
+
     await this.cacheHelperService.zdelByScore(
       prevSuggestedNumbersKey,
-      startTime,
+      deleteBeforeTime,
     );
 
     return resultList;
@@ -1109,6 +1131,7 @@ where
         initials?: string;
         key_category?: string;
         selected_from_category_type?: selectedFromCategoryEnum;
+        from_permanent_chances?: boolean;
       }[];
     } = {};
     let options: {
@@ -1294,6 +1317,7 @@ where
         id: number;
         selected_from_category_type: selectedFromCategoryEnum;
         key_category: string;
+        from_permanent_chances?: boolean;
       };
     } = {};
 
@@ -1319,17 +1343,21 @@ where
           key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
           selected_from_category_type:
             optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+          from_permanent_chances:
+            optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
         });
       });
 
       Object.keys(data.newNumbersIds).map((r) => {
         response.options.push({
-          id: +r,
+          id: +r, // phone_number_id
           referrer_id: +r,
           type: OptionTypeEnum.contact,
           key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
           selected_from_category_type:
             optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+          from_permanent_chances:
+            optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
         });
       });
     }
@@ -1468,11 +1496,14 @@ where
         specialUserObj.push({
           from_number_id: user.id,
           first_distance_key: r.key_category,
+          cat_val: options[0].cat_val,
+          sub_cat_val: options[0].sub_cat_val,
           number_id:
             r.type == OptionTypeEnum.contact
-              ? r.referrer_id
+              ? r.id
               : allUserIdToNumberIdMap[r.referrer_id],
           time: new Date().toString(),
+          picked_from_permanent_boost: r.from_permanent_chances,
         });
       }
       delete r.referrer_id;
@@ -1565,6 +1596,9 @@ where
         initials?: string;
         selected_from_category_type?: selectedFromCategoryEnum;
         key_category?: string;
+        from_permanent_chances?: boolean;
+        cat_val?: string;
+        sub_cat_val?: string;
       }[];
     } = {};
     const userIdToNumberIdMap = {};
@@ -1583,6 +1617,9 @@ where
         initials?: string;
         selected_from_category_type?: selectedFromCategoryEnum;
         key_category?: string;
+        from_permanent_chances?: boolean;
+        cat_val?: string;
+        sub_cat_val?: string;
       }[] = [];
 
       let optionIds = await this.getTopFourOptions(
@@ -1639,6 +1676,7 @@ where
           id: number;
           selected_from_category_type: selectedFromCategoryEnum;
           key_category: string;
+          from_permanent_chances?: boolean;
         };
       } = {};
       optionIds.map((r) => {
@@ -1661,17 +1699,25 @@ where
             key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
             selected_from_category_type:
               optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+            from_permanent_chances:
+              optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
+            cat_val: que.cat_val,
+            sub_cat_val: que.sub_cat_val,
           });
         });
 
         Object.keys(data.newNumbersIds).map((r) => {
           options.push({
-            id: +r,
+            id: +r, // number_id
             referrer_id: +r,
             type: OptionTypeEnum.contact,
             key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
             selected_from_category_type:
               optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+            from_permanent_chances:
+              optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
+            cat_val: que.cat_val,
+            sub_cat_val: que.sub_cat_val,
           });
         });
       }
@@ -1780,7 +1826,6 @@ where
           )
         values
           ${paramsStr.join(',')}
-
           ON CONFLICT (activity_id,"order") DO UPDATE SET  option_type = EXCLUDED.option_type, user_id = EXCLUDED.user_id, contact_id = EXCLUDED.contact_id, influencer_id = EXCLUDED.influencer_id, selected_from_type = EXCLUDED.selected_from_type, key_category = EXCLUDED.key_category
       `,
       params,
@@ -1796,11 +1841,14 @@ where
           specialUserObj.push({
             from_number_id: user.id,
             first_distance_key: opt.key_category,
+            cat_val: opt.cat_val,
+            sub_cat_val: opt.sub_cat_val,
             number_id:
               opt.type == OptionTypeEnum.contact
-                ? opt.referrer_id
+                ? opt.id
                 : userIdToNumberIdMap[opt.referrer_id],
             time: new Date().toISOString(),
+            picked_from_permanent_boost: opt.from_permanent_chances,
           });
         }
       });
@@ -1836,9 +1884,9 @@ where
     const user = await this.userService.findSelfUser(jwtDecoded.user_id);
 
     const last_poll_time = user.next_polls_in;
-    // TODO: can be converted to time spent threshold
+    // TODO can be converted to time spent threshold
     const newUser =
-      new Date(user.creation_datetime).getTime() - new Date().getTime() >
+      new Date().getTime() - new Date(user.creation_datetime).getTime() >
       newUserTime;
 
     if (new Date().getTime() < new Date(last_poll_time).getTime()) {
@@ -2231,22 +2279,67 @@ where
       productQuestionsToUserIdMap[r.prompt] = r.target_user_id;
     });
 
+    let orderByString = ``;
+
+    let paramn = 0;
+
+    let params = [];
+
+    if (seen_questions.length) {
+      orderByString = `ORDER BY CASE`;
+
+      seen_questions.map((r) => {
+        orderByString += ` WHEN qq.id=$${++paramn} THEN 0.15\n`;
+        params.push(r);
+      });
+    }
+
+    if (orderByString.length) {
+      orderByString += 'ELSE 1 END DESC;';
+    }
+
     random_questions = await this.questionsRepo.query(
-      `select
-        qq.*,
-        qc.val as cat_val,
-        qsc.val as sub_cat_val
-      from
-        question qq
-        left join question_category qc on qc.id=qq.question_category_id
-        left join question_sub_category qsc on qsc.id=qq.question_subcategory_id ${
-          seen_questions.length
-            ? `where qq.id Not In (${seen_questions.map(
-                (r, idx) => `$${idx + 1}`,
-              )})`
-            : ``
-        } order by random() limit ${12 - productQuesrtions.length}`,
-      [...seen_questions],
+      `WITH ranked_questions AS (
+        SELECT
+          qq.*,
+          qc.val AS cat_val,
+          qsc.val AS sub_cat_val,
+          ROW_NUMBER() OVER (PARTITION BY qsc.val ORDER BY RANDOM()) AS subcategory_rank,
+          CASE WHEN qc.val = 'general' THEN 1 ELSE 0 END AS is_general
+        FROM
+          question qq
+          LEFT JOIN question_category qc ON qc.id = qq.question_category_id
+        inner JOIN question_sub_category qsc ON qsc.id = qq.question_subcategory_id
+
+        ${orderByString}
+      ),
+      filtered_questions AS (
+        SELECT *
+        FROM ranked_questions
+        WHERE subcategory_rank <= 2 -- originally 2 test for 20
+      ),
+      general_questions AS (
+        SELECT *
+        FROM filtered_questions
+        WHERE is_general = 1
+        ORDER BY RANDOM()
+        LIMIT CEIL(($1::float * 0.9))
+      ),
+      non_general_questions AS (
+        SELECT *
+        FROM filtered_questions
+        WHERE is_general = 0
+        ORDER BY RANDOM()
+        LIMIT FLOOR(($1::float * 0.1))
+      )
+      SELECT * FROM (
+        SELECT * FROM general_questions
+        UNION ALL
+        SELECT * FROM non_general_questions
+      ) combined_results
+      ORDER BY RANDOM()
+      LIMIT $1;`,
+      [12 - productQuesrtions.length, ...params],
     );
 
     random_questions = [...random_questions, ...productQuesrtions];
@@ -2272,6 +2365,9 @@ where
             number?: number;
             selected_from_category_type?: selectedFromCategoryEnum;
             key_category?: string;
+            from_permanent_chances?: boolean;
+            cat_val?: string;
+            sub_cat_val?: string;
           }[];
           color?: string;
           can_rewind?: boolean;
@@ -2305,6 +2401,9 @@ where
         initials?: string;
         selected_from_category_type?: selectedFromCategoryEnum;
         key_category?: string;
+        from_permanent_chances?: boolean;
+        cat_val?: string;
+        sub_cat_val?: string;
       }[] = [];
       // ! removed target gen logic
 
@@ -2358,6 +2457,7 @@ where
           id: number;
           selected_from_category_type: selectedFromCategoryEnum;
           key_category: string;
+          from_permanent_chances?: boolean;
         };
       } = {};
       optionIds.map((r) => {
@@ -2380,17 +2480,25 @@ where
             key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
             selected_from_category_type:
               optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+            from_permanent_chances:
+              optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
+            cat_val: question.cat_val,
+            sub_cat_val: question.sub_cat_val,
           });
         });
 
         Object.keys(data.newNumbersIds).map((r) => {
           options.push({
-            id: +r,
+            id: +r, // number_id
             referrer_id: +r,
             type: OptionTypeEnum.contact,
             key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
             selected_from_category_type:
               optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+            from_permanent_chances:
+              optionsIdsNumberIdToDataMap[+r]?.from_permanent_chances,
+            cat_val: question.cat_val,
+            sub_cat_val: question.sub_cat_val,
           });
         });
       }
@@ -2526,11 +2634,14 @@ where
               specialUserEvents.push({
                 from_number_id: jwtDecoded.user_id,
                 first_distance_key: rr.key_category,
+                cat_val: rr.cat_val,
+                sub_cat_val: rr.sub_cat_val,
                 number_id:
                   rr.type == OptionTypeEnum.contact
-                    ? rr.referrer_id
+                    ? rr.id
                     : userIdToNumberIdMap[rr.referrer_id],
                 time: new Date().toString(),
+                picked_from_permanent_boost: rr.from_permanent_chances,
               });
             }
             let user_id = null;
@@ -2567,22 +2678,40 @@ where
           });
         });
 
-        let optionsData = await qq.query(
-          `
-        INSERT into
-          activities_options(
-            activity_id,
-            option_type,
-            "order",
-            user_id,
-            contact_id,
-            influencer_id,
-            selected_from_type,
-            key_category
-          )VALUES ${query.join(',')} RETURNING id,activity_id,"order"
-          `,
-          paramsOptions,
-        );
+        let optionsData;
+        try {
+          optionsData = await qq.query(
+            `
+          INSERT into
+            activities_options(
+              activity_id,
+              option_type,
+              "order",
+              user_id,
+              contact_id,
+              influencer_id,
+              selected_from_type,
+              key_category
+            )VALUES ${query.join(',')} RETURNING id,activity_id,"order"
+            `,
+            paramsOptions,
+          );
+        } catch (e) {
+          // const fs = require('fs');
+          // fs.writeFileSync(
+          //   'ERROR questions',
+          //   JSON.stringify({
+          //     paramsOptions,
+          //     to_return: to_return.result,
+          //     question_id_to_activity_id_dict,
+          //   }),
+          // );
+          globalLogger.error(
+            `questions insert error: ${e} ${JSON.stringify(e)}`,
+            e,
+          );
+          throw e;
+        }
 
         const activityIdToOrderToOptionId = {};
 
@@ -2933,7 +3062,7 @@ where
           {
             body: fromUserNotif.body,
             title: fromUserNotif.title,
-            bypass_last_notification_send_duration: false,
+            bypass_last_notification_send_duration: true,
             notification_type: 'shop',
             notification_data: JSON.stringify({
               type: 'shop',
@@ -3643,9 +3772,13 @@ where
       id: number;
       selected_from_category_type: selectedFromCategoryEnum;
       key_category: string;
+      from_permanent_chances?: boolean;
     }[]
   > {
-    // let hardExcludeList = [user.id];
+    let oppoGender = false;
+    if (question_sub_type == 'crush') {
+      oppoGender = true;
+    }
     let hardExcludeList = [user.phone_number.id];
     //* exclude list should also have this
     const blockedUsers = await this.searchService.getDirectRelations(user_id, [
@@ -3675,6 +3808,107 @@ where
       hardExcludeList.push(...exclude_number_list);
     }
 
+    const fs = require('fs');
+
+    let options = await this.getTopFourOptionsHandler(
+      user_id,
+      is_new_user,
+      question_type,
+      question_sub_type,
+      contact_number_ids,
+      user,
+      exclude_number_list,
+      exclude_user_ids,
+      low_potential_user,
+      shuffle_count,
+      question_idx,
+      hardExcludeList,
+      oppoGender,
+    );
+
+    // fs.appendFileSync(
+    //   'options_data',
+    //   `\n\n\nshuffle: ${fromGetMoreOptions},\nhard_exclude_list:${hardExcludeList}\nexclude_list: ${exclude_number_list}\nlow_potential_users:${low_potential_user}\noptions:${JSON.stringify(
+    //     options,
+    //   )}`,
+    // );
+
+    if (options.length < 4) {
+      const last30MinTime =
+        (new Date().getTime() - 30 * 60 * 1000) / (60 * 1000);
+      low_potential_user = await this.getPreviosSuggestedNumbers(
+        user_id,
+        is_new_user,
+        true,
+        last30MinTime,
+      );
+      let newOptions = await this.getTopFourOptionsHandler(
+        user_id,
+        is_new_user,
+        question_type,
+        question_sub_type,
+        contact_number_ids,
+        user,
+        exclude_number_list,
+        exclude_user_ids,
+        low_potential_user,
+        shuffle_count,
+        question_idx,
+        hardExcludeList,
+        oppoGender,
+      );
+
+      options = [...options, ...newOptions].splice(0, 4);
+
+      // fs.appendFileSync(
+      //   'options_data',
+      //   `\nmade_more_options:${JSON.stringify(options)}`,
+      // );
+
+      if (options.length < 4) {
+        let newOptions = await this.getTopFourOptionsHandler(
+          user_id,
+          is_new_user,
+          question_type,
+          question_sub_type,
+          contact_number_ids,
+          user,
+          exclude_number_list,
+          exclude_user_ids,
+          [],
+          shuffle_count,
+          question_idx,
+          hardExcludeList,
+          oppoGender,
+        );
+
+        options = [...options, ...newOptions].splice(0, 4);
+
+        // fs.appendFileSync(
+        //   'options_data',
+        //   `\nmade_event_more_options:${JSON.stringify(options)}`,
+        // );
+      }
+    }
+
+    return options;
+  }
+
+  async getTopFourOptionsHandler(
+    user_id: number,
+    is_new_user: boolean,
+    question_type: string,
+    question_sub_type: string,
+    contact_number_ids: number[],
+    user?: User,
+    exclude_number_list = [],
+    exclude_user_ids = [],
+    low_potential_user = [],
+    shuffle_count = 0,
+    question_idx = 0,
+    hardExcludeList = [],
+    oppoGender = false,
+  ) {
     let getPersonalized = true;
     let getGlobal = true;
     let getNewOrRandom = true;
@@ -3719,8 +3953,9 @@ where
               user,
               hardExcludeList,
               is_new_user,
+              oppoGender,
             )
-          : [],
+          : ([] as { number_id: number; category: string }[]),
         true
           ? this.getSpecialUsers(
               user_id,
@@ -3731,8 +3966,13 @@ where
               low_potential_user,
               8,
               hardExcludeList,
+              oppoGender,
             )
-          : [],
+          : ([] as {
+              number_id: number;
+              categoryKey: string;
+              from_permanent_chances: boolean;
+            }[]),
         true
           ? this.getNewRandomPeople(
               user_id,
@@ -3746,6 +3986,7 @@ where
               is_new_user,
               undefined,
               hardExcludeList,
+              oppoGender,
             )
           : [],
       ]);
@@ -3756,52 +3997,27 @@ where
       id: number;
       selected_from_category_type: selectedFromCategoryEnum;
       key_category: string;
+      from_permanent_chances?: boolean;
     }[] = [];
 
     let n = 0;
 
     let iterations = 0;
 
-    // const fs = require('fs');
-    // fs.appendFileSync(
-    //   'polls_data',
-    //   `\n\n\n\n\n\n\n${JSON.stringify({
-    //     personalizedData,
-    //     globalData,
-    //     specialPeople,
-    //     randomOrNewData,
-    //     exclude_user_ids,
-    //     exclude_number_list,
-    //     low_potential_user,
-    //     question_type,
-    //     question_sub_type,
-    //   })}`,
-    // );
-
     personalizedData = shuffle(personalizedData);
     globalData = shuffle(globalData);
     specialPeople = shuffle(specialPeople);
     randomOrNewData = shuffle(randomOrNewData);
 
-    // console.log({ personalizedData });
-    // console.log({ globalData });
-    // console.log({ specialPeople });
-    // console.log({ randomOrNewData });
-
-    // getGlobal
-    // getSpecialUsers
-    // getPersonalized
-    // getNewOrRandom
-
     while (n <= 3 && iterations < 10) {
       iterations++;
-      if (getGlobal && globalData[n] && !userDict[globalData[n]]) {
+      if (getGlobal && globalData[n] && !userDict[globalData[n].number_id]) {
         options.push({
-          id: globalData[n],
-          key_category: null,
+          id: globalData[n].number_id,
+          key_category: globalData[n].category,
           selected_from_category_type: selectedFromCategoryEnum.global,
         });
-        userDict[globalData[n]] = 1;
+        userDict[globalData[n].number_id] = 1;
         if (options.length == 4) {
           break;
         }
@@ -3815,6 +4031,7 @@ where
           id: specialPeople[n]?.number_id,
           key_category: specialPeople[n]?.categoryKey,
           selected_from_category_type: selectedFromCategoryEnum.special,
+          from_permanent_chances: specialPeople[+n]?.from_permanent_chances,
         });
         userDict[specialPeople[n]?.number_id] = 1;
         if (options.length == 4) {
@@ -3858,13 +4075,13 @@ where
     iterations = 0;
     while (n <= 3 && iterations < 10 && options.length < 4) {
       iterations++;
-      if (globalData[n] && !userDict[globalData[n]]) {
+      if (globalData[n] && !userDict[globalData[n].number_id]) {
         options.push({
-          id: globalData[n],
-          key_category: null,
+          id: globalData[n].number_id,
+          key_category: globalData[n].category,
           selected_from_category_type: selectedFromCategoryEnum.global,
         });
-        userDict[globalData[n]] = 1;
+        userDict[globalData[n].number_id] = 1;
         if (options.length == 4) {
           break;
         }
@@ -3911,8 +4128,6 @@ where
 
     options = shuffle(options);
 
-    // console.log({ options });
-
     return options;
   }
 
@@ -3938,6 +4153,8 @@ where
       await this.cacheHelperService.zrange(key, start, end)
     ).map((r) => +r);
 
+    allNumberIds = shuffle(allNumberIds);
+
     // removed exclude list from here as lowpotential list already has lowpotential users in it
     // waise bhi refresh drips options and new drips me hi kaam ayega, get more options users are excluded only
     // toh same question me options repeat toh ni honge
@@ -3950,7 +4167,7 @@ where
       hardExcludeList,
       [],
       options,
-      undefined,
+      0.9,
       true,
     )
       .splice(0, 4)
@@ -3961,11 +4178,13 @@ where
     start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
     end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
     end = end == 0 ? -1 : end;
-    const categoriesIds = (
+    let categoriesIds = (
       await this.cacheHelperService.zrange(key, start, end, false)
     ).map((r) => +r);
 
-    lowPotentialNumbers = [...lowPotentialNumbers, ...categoriesIds];
+    categoriesIds = shuffle(categoriesIds);
+
+    lowPotentialNumbers = [...lowPotentialNumbers];
     // excluding from main category
     const mainCategoriesUsers = weightedRandomSelect(
       categoriesIds,
@@ -3973,7 +4192,7 @@ where
       [],
       [...exclude_list, ...hardExcludeList],
       options,
-      0.92,
+      nonSubCategoryInverseSelectionPercetage,
       true,
     )
       .splice(0, 4)
@@ -3984,7 +4203,34 @@ where
     return shuffle(finalResult);
   }
 
-  createDistanceKey(user: User, question_subtype: string) {
+  getGenderKeysDesc(targetGender: GenderEnum, priorityOppositeGender = false) {
+    const genders = [];
+    if (!priorityOppositeGender) {
+      genders.push(targetGender);
+      [GenderEnum.female, GenderEnum.male, GenderEnum.nonbinary].map((r) => {
+        if (!genders.includes(r)) {
+          genders.push(r);
+        }
+      });
+    } else {
+      if (targetGender == GenderEnum.female) {
+        genders.push(GenderEnum.male);
+      } else if (targetGender == GenderEnum.male) {
+        genders.push(GenderEnum.female);
+      } else {
+        genders.push(GenderEnum.nonbinary);
+      }
+      [GenderEnum.female, GenderEnum.male, GenderEnum.nonbinary].map((r) => {
+        if (!genders.includes(r)) {
+          genders.push(r);
+        }
+      });
+    }
+
+    return genders;
+  }
+
+  createDistanceKey(user: User, question_subtype: string, oppoGender = false) {
     const keys = [];
     const defKey = [
       user.curr_pol.institution.id,
@@ -3995,12 +4241,8 @@ where
 
     keys.push(defKey);
 
-    const genders = [user.gender];
-    [GenderEnum.female, GenderEnum.male, GenderEnum.nonbinary].map((r) => {
-      if (!genders.includes(r)) {
-        genders.push(r);
-      }
-    });
+    // self gender first
+    const genders = this.getGenderKeysDesc(user.gender, oppoGender);
 
     [
       // TODO: similar categories extenstions too
@@ -4020,6 +4262,7 @@ where
           [user.curr_pol.institution.id, user.curr_pol.grade_status].join('_'),
         );
 
+        // only for my gender coz new user pushed in every gender
         keys.push(
           [
             user.curr_pol.institution.id,
@@ -4058,7 +4301,8 @@ where
     user?: User,
     hardExcludeList = [],
     is_new_user = false,
-  ): Promise<number[]> {
+    oppoGender = false,
+  ): Promise<{ number_id: number; category: string }[]> {
     // crush and flirt global?
     const noCrushAndFlirtGlobal = await this.cacheHelperService.redisFetch(
       'cfGlobalNo',
@@ -4073,7 +4317,11 @@ where
 
     user ??= await this.userService.findSelfUser(user_id);
 
-    const keys = this.createDistanceKey(user, question_subtype);
+    const keys = this.createDistanceKey(user, question_subtype, oppoGender);
+
+    const gendersKeysDesc = oppoGender
+      ? this.getGenderKeysDesc(user.gender, oppoGender)
+      : [];
 
     const esResult = await this.searchService.questionOptionsAdvance(
       keys,
@@ -4083,6 +4331,7 @@ where
       hardExcludeList,
       lowPotentialNumbers,
       is_new_user,
+      gendersKeysDesc,
     );
 
     return esResult;
@@ -4097,14 +4346,25 @@ where
     lowPotentialnumbers = [],
     total_itms = 4,
     hardExcludeList = [],
-  ): Promise<{ number_id: number; categoryKey: string }[]> {
+    oppoGender = false,
+  ): Promise<
+    {
+      number_id: number;
+      categoryKey: string;
+      from_permanent_chances: boolean;
+    }[]
+  > {
     user ??= await this.userService.findSelfUser(user_id);
 
-    const keys = this.createDistanceKey(user, question_subtype);
+    const keys = this.createDistanceKey(user, question_subtype, oppoGender);
 
     lowPotentialnumbers = [...lowPotentialnumbers, ...excludeList];
     // excluding list so that user who have to be repeacted gets repeated
     excludeList = [];
+
+    const gendersKeysDesc = oppoGender
+      ? this.getGenderKeysDesc(user.gender, oppoGender)
+      : [];
 
     const esResult = await this.searchService.getSpecialUsers(
       keys,
@@ -4114,6 +4374,8 @@ where
       undefined,
       hardExcludeList,
       lowPotentialnumbers,
+      undefined,
+      gendersKeysDesc,
     );
 
     return esResult;
@@ -4131,6 +4393,7 @@ where
     is_new_user = false,
     question_idx = 0,
     hardExcludeList = [],
+    oppoGender = false,
   ): Promise<{ number_id: number; categoryKey?: string }[]> {
     const createRandom = is_new_user
       ? true
@@ -4142,7 +4405,11 @@ where
     if (!createRandom) {
       user ??= await this.userService.findSelfUser(user_id);
 
-      const keys = this.createDistanceKey(user, question_subtype);
+      const keys = this.createDistanceKey(user, question_subtype, oppoGender);
+
+      const gendersKeysDesc = oppoGender
+        ? this.getGenderKeysDesc(user.gender, oppoGender)
+        : [];
 
       funcResponse = await this.searchService.getSpecialUsers(
         keys,
@@ -4153,6 +4420,7 @@ where
         [...excludeNumberList, ...hardExcludeList],
         lowPotentialNumbers,
         true,
+        gendersKeysDesc,
       );
     }
 
@@ -4198,6 +4466,7 @@ where
       excludeNumberList,
       lowPotentialNumbers,
       lowPotentialUsers,
+      oppoGender,
     );
 
     result.map((r) => {
@@ -4218,10 +4487,15 @@ where
     exclude_number_ids = [],
     lowPotentialNumbers = [],
     lowPotentialUsers = [],
+    oppoGender = false,
   ) {
     let user_ids = [];
     let numbers_ids = [];
     // low potential user only with probability when exhausted
+    const gendersKeysDesc = oppoGender
+      ? this.getGenderKeysDesc(user.gender, oppoGender)
+      : [];
+
     const randomFriends = await this.searchService.getDirectRelations(
       user_id,
       [RelationsStatusEnum.approved],
@@ -4229,6 +4503,7 @@ where
       'random',
       total_len,
       lowPotentialUsers,
+      gendersKeysDesc,
     );
 
     randomFriends.map((r) => {
@@ -4246,10 +4521,13 @@ where
         await this.searchService.getSchoolUsersWithNearestNeighbours(
           user.curr_pol.institution.id,
           user.curr_pol.grade_status,
-          user.curr_pol.institution.type,
+          user.curr_pol.grade_status.includes('grade')
+            ? InstitutionTypeEnum.school
+            : InstitutionTypeEnum.college,
           undefined,
           exclude_user_ids,
           lowPotentialUsers,
+          gendersKeysDesc,
         );
 
       esResult.map((r) => {
@@ -4268,6 +4546,7 @@ where
         exclude_user_ids,
         lowPotentialNumbers,
         true,
+        gendersKeysDesc,
       );
 
       esResult.map((r) => {

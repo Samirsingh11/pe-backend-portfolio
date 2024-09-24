@@ -10,10 +10,12 @@ import { UserModule } from '../user/user.module';
 import { QuestionsModule } from '../questions/questions.module';
 import { UserProductRelationsModule } from '../user_product_relations/user_product_relations.module';
 import { CacheHelperModule } from '../cache_helper/cache_helper.module';
+import { User } from '../user/entities/user.entity';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ActivitiesOptions, Activity]),
+    TypeOrmModule.forFeature([User]),
+
     forwardRef(() => SearchModule),
     forwardRef(() => UserModule),
     forwardRef(() => QuestionsModule),

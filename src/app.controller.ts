@@ -19,6 +19,21 @@ import { CustomJwtStrategyVerifier } from './utils/customJwtVerify.util';
 import { SearchService } from './search/search.service';
 import { redDotHeadersHandler } from './utils/red_dot_headers_handler';
 
+export const defaultConstants = {
+  lateInitInstaAppId: '',
+  settingsScreenShareText: 'share the app',
+  mixPannelToken: '',
+  MilisInboxLoadTime: 500,
+  inviteImgBaseUrl: 'http://portfolio.example.invalid/',
+  showCanDonate: false,
+  lateInitFirstNameChangeCount: 2,
+  lateInitLastNameChangeCount: 2,
+  lateInitGenderChangeCount: 2,
+  lateInitGradeChangeCount: 5,
+  lateInitInstiChangeCount: 2,
+  // showPremiumPopUpOnPayButton: false,
+};
+
 @Controller('os')
 export class AppController {
   constructor(
@@ -40,6 +55,12 @@ export class AppController {
       MilisInboxLoadTime: 500,
       inviteImgBaseUrl: 'http://portfolio.example.invalid/',
       showCanDonate: false,
+      lateInitFirstNameChangeCount: 2,
+      lateInitLastNameChangeCount: 2,
+      lateInitGenderChangeCount: 2,
+      lateInitGradeChangeCount: 5,
+      lateInitInstiChangeCount: 2,
+      // showPremiumPopUpOnPayButton: false,
     };
   }
 
@@ -70,6 +91,7 @@ export class AppController {
         isAppInForeground: body['meta']['isAppInForeground'],
         social_apps: body['meta']['social_apps'],
         user_id,
+        device_id: deviceId,
       },
       eventDataListenerNameEnum.device_local_events,
       new Date(body['datetime']).getTime(),

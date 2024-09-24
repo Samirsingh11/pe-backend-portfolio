@@ -16,6 +16,8 @@ import {
 } from './dto/create-relation.dto';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
+import { GetHeaderCustom } from '../auth/decorators/get_headers/get_header.decorator';
+import { HeadersKeyEnum } from '../auth/enums/auth.enum';
 
 @Controller('relations')
 export class RelationsController {
@@ -25,11 +27,14 @@ export class RelationsController {
   async relationHandler(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() relationHandlerDto: RelationHandlerDto,
+    @GetHeaderCustom(HeadersKeyEnum.st) req_time: string,
   ) {
     return this.relationsService.relationHandler(
       jwtDecoded.user_id,
       relationHandlerDto.friend_id,
       relationHandlerDto.action,
+      undefined,
+      req_time,
     );
   }
 

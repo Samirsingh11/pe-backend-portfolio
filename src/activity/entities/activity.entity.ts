@@ -81,7 +81,7 @@ export class Activity {
     () => ActivitiesOptions,
     (activitiesOptions) => activitiesOptions.activity,
   )
-  options: ActivitiesOptions[];
+  options: any[];
 
   // Attempter -> 4 bytes
   @Column({ nullable: true, default: null, type: 'int4' })

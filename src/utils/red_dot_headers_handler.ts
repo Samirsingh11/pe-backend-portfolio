@@ -18,7 +18,7 @@ export const redDotHeadersHandler = async (
     payloadToSend['ara_do'] = data.refetchActivity;
   }
   if (data.refetchInbox == true) {
-    payloadToSend['ara_do'] = data.refetchInbox;
+    payloadToSend['air_do'] = data.refetchInbox;
   }
   if (data.redDotFriendsScreenLastTime != null) {
     payloadToSend['afs_do'] = data.redDotFriendsScreenLastTime;

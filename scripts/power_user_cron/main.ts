@@ -60,9 +60,16 @@ export const measure: {
 
 interface powerUserInterface {
   for_pn_id: number;
+  gender: number;
   user_id?: number;
+  insti_wise_invite_distribution: {}; // special for this only
   features: { name: string; count: number; expire: string }[];
   total_invites?: number;
+  pntp_data: {
+    [key: number]: {
+      [key: string]: number;
+    };
+  };
   total_invited?: number;
   creation_datetime: string;
   institution_id: string;
@@ -423,10 +430,12 @@ class App {
   async powerUserCron() {
     let lastRunTime: Date = null;
     let toRun = true;
+    // const fs = require('fs');
 
-    const interval = 60 * 1000;
+    const interval = 5 * 60 * 1000;
 
     while (toRun) {
+      // console.log('running');
       lastRunTime = new Date();
       await this.healthCheck();
       await this.refreshAllCategories();
@@ -463,16 +472,17 @@ class App {
                         },
                       },
                     },
+                    {
+                      script_score: {
+                        query: { match_all: {} },
+                        script: {
+                          source:
+                            "doc['total_picked'].value >= doc['total_chances_limit'].value ? 1 : 0",
+                          lang: 'painless',
+                        },
+                      },
+                    },
                   ],
-                },
-              },
-              {
-                script: {
-                  script: {
-                    source:
-                      "doc['total_picked'].value >= doc['total_chances_limit'].value",
-                    lang: 'painless',
-                  },
                 },
               },
             ],
@@ -487,14 +497,16 @@ class App {
         }
         numberIdToCategoryDict[r._source['number_id']][r._source['category']] =
           // @ts-ignore
-          r._source.id;
+          r._id;
       });
       const prevData = {};
       prevUsers.hits.hits.map((r) => {
         prevData[r._source['number_id']] = r._source;
       });
 
-      const numberIdToCategory = {};
+      // const numberIdToCategory = {};
+
+      // console.log({ numberIdToCategoryDict });
 
       // console.log({ prevData });
       const powerUsersData = await this.getPowerUserData(
@@ -512,6 +524,11 @@ class App {
       for (let i = 0; i < ids.length; i++) {
         const data = powerUsersData[ids[i]];
 
+        // fs.appendFileSync(
+        //   'power_user_cron_data',
+        //   `\n\n\n\n\n\n FOR ID: ${ids[i]}` + '\n\n',
+        // );
+
         for (let j = 0; j < data.data.length; j++) {
           const singleData = data.data[j];
 
@@ -523,6 +540,8 @@ class App {
             types,
             rotating_chances,
             remove_until_timestamp_epoch,
+            temp_chances,
+            total_permanent_chances,
           } = await this.totalChancesAndProductLeastIntervalCalculator(
             data.for_pn_id,
             {
@@ -534,11 +553,45 @@ class App {
             data,
           );
 
+          // fs.appendFileSync(
+          //   'power_user_cron_data',
+          //   JSON.stringify({
+          //     singleData,
+          //     chances,
+          //     productLeastInterval,
+          //     types,
+          //     rotating_chances,
+          //     remove_until_timestamp_epoch,
+          //     temp_chances,
+          //     total_permanent_chances,
+          //   }) + '\n\n',
+          // );
+
+          // console.log(
+          //   { singleData },
+          //   { chances },
+          //   { productLeastInterval },
+          //   { types },
+          //   { rotating_chances },
+          //   { remove_until_timestamp_epoch },
+          // );
+
+          const emptyDoneForKey =
+            data.for_pn_id + singleData.from_grade + singleData.from_gender;
+
           if (!singleData.sub_cat_val) {
-            if (emptyDoneFor[data.for_pn_id] || !data.institution_id) {
+            // insti id ni hai kyse krenge?
+            // list of instituions for numbers
+            if (!data.institution_id) {
+              data.institution_id =
+                prevData[data.for_pn_id]?.category?.split('_')[0];
+            }
+            if (emptyDoneFor[emptyDoneForKey] || !data.institution_id) {
+              // get institution id from key
+
               continue;
             }
-            emptyDoneFor[data.for_pn_id] = true;
+            emptyDoneFor[emptyDoneForKey] = true;
           }
 
           const categoryKeys = [
@@ -549,10 +602,46 @@ class App {
           ];
           const category = categoryKeys.filter((r) => r != null).join('_');
 
-          let totalPicked =
-            singleData.chances != null
-              ? Math.max(chances, singleData.chances)
-              : 0;
+          let total_picked =
+            singleData.chances ||
+            (data.pntp_data[singleData.sub_cat_val ?? singleData.cat_val] ?? 0); // permament chances
+          if (temp_chances) {
+            total_picked += Math.max(
+              0,
+              prevData[data.for_pn_id].total_picked - total_permanent_chances,
+            );
+          }
+
+          if (rotating_chances) {
+            total_picked += Math.max(
+              0,
+              prevData[data.for_pn_id].total_picked -
+                (total_permanent_chances +
+                prevData[data.for_pn_id]?.user_types?.includes(
+                  userBoostSettings.GoldenTimeReactivation.type,
+                )
+                  ? userBoostSettings.GoldenTimeReactivation.chances
+                  : 0),
+            );
+          }
+
+          // let totalPicked =
+          //   (singleData.chances ?? 0) -
+          //   Math.max(
+          //     0,
+          //     last_total_permanent_pick - (chances - rotating_chances),
+          //   );
+
+          // total picked is excluding rotating chances, because is chances become less like golden time zone is removed we don't want to affect premium chances for it right
+          // we normalized total picked here
+          // let totalPicked = singleData.
+          // let totalPicked =
+          //   singleData.chances != null
+          //     ? Math.min(
+          //         Math.max(0, chances - rotating_chances),
+          //         singleData.chances, // this is total picked cummulative, we only need to normalize for rotating chances not for chances which were never alloted
+          //       )
+          //     : 0;
 
           // rotate total picked
           if (
@@ -560,116 +649,137 @@ class App {
             new Date(prevData[data.for_pn_id]?.last_temp_chances_update_at) <
               new Date(new Date().getTime() - tempChanceRotationTime)
           ) {
-            totalPicked -= Math.min(
+            total_picked -= Math.min(
               0,
-              totalPicked - (chances - rotating_chances),
+              total_picked - (chances - rotating_chances),
             );
           }
-          const main_key = data.for_pn_id + (singleData.sub_cat_val ?? '');
 
-          // console.log({ main_key });
+          const esKey =
+            data.for_pn_id +
+            (singleData.sub_cat_val ?? '') +
+            singleData.from_grade +
+            singleData.from_gender;
 
-          // console.log({ totalPicked, chances });
+          let main_key = esKey;
+          // const main_key = data.for_pn_id + (singleData.sub_cat_val ?? '');
 
-          delete numberIdToCategory[data.for_pn_id][category];
+          // update total picked too
 
-          if (totalPicked > chances) {
-            esBulkOperations.push({
-              update: {
-                _index: ElasticSearchEnumValues.special_user_scores_idx,
-                _id: main_key,
+          // chances including permanent and rotating chances
+          // and now total picked is normalized
+
+          if (total_picked < chances) {
+            delete numberIdToCategoryDict[data.for_pn_id]?.[category];
+            esBulkOperations.push(
+              {
+                update: {
+                  _index: ElasticSearchEnumValues.special_user_scores_idx,
+                  _id: main_key,
+                },
               },
-              script: {
-                source: `
-                  ctx._source.['product_chance_interval'] = params.product_chance_interval;
-                  ctx._source.['total_chances_limit'] = params.total_chances_limit;
-                  ctx._source.['user_types'] = params.user_types;
-                  ctx._source.['remove_key_at'] = params.remove_key_at;
-                  ctx._source.['last_temp_chances_update_at'] = params.last_temp_chances_update_at
-              `,
-                params: {
+              {
+                doc: {
                   product_chance_interval: productLeastInterval,
                   total_chances_limit: chances,
                   user_types: types,
+                  permanent_chances: total_permanent_chances,
                   remove_key_at:
-                    emptyDoneFor[data.for_pn_id] == true
+                    emptyDoneFor[emptyDoneForKey] == true
                       ? new Date().getTime() + 2 * 24 * 60 * 60 * 1000
                       : remove_until_timestamp_epoch,
-                  last_temp_chances_update_at:
-                    prevData[data.for_pn_id]?.last_temp_chances_update_at &&
-                    new Date(
-                      prevData[data.for_pn_id]?.last_temp_chances_update_at,
-                    ) > new Date(new Date().getTime() - tempChanceRotationTime)
-                      ? new Date()
-                      : prevData[data.for_pn_id]?.last_temp_chances_update_at,
+                  last_temp_chances_update_at: (prevData[data.for_pn_id]
+                    ?.last_temp_chances_update_at &&
+                  new Date(
+                    prevData[data.for_pn_id]?.last_temp_chances_update_at,
+                  ) > new Date(new Date().getTime() - tempChanceRotationTime)
+                    ? new Date()
+                    : prevData[data.for_pn_id]?.last_temp_chances_update_at
+                  )?.getTime(),
+                },
+                upsert: {
+                  number_id: data.for_pn_id,
+                  gi: data.gender,
+                  last_picked_time: null,
+                  permanent_chances: total_permanent_chances,
+                  on_app_id:
+                    prevData[data.for_pn_id]?.on_app_id || data.user_id,
+                  category: category,
+                  last_choosen_time: null,
+                  product_chance_interval: productLeastInterval,
+                  total_chances_limit: chances,
+                  user_types: types,
+                  total_picked: total_picked,
+                  last_temp_chances_update_at: new Date().getTime(),
+                  remove_key_at: remove_until_timestamp_epoch,
                 },
               },
-              upsert: {
-                number_id: data.for_pn_id,
-                last_picked_time: null,
-                on_app_id: prevData[data.for_pn_id]?.on_app_id || data.user_id,
-                category: category,
-                last_choosen_time: null,
-                product_chance_interval: productLeastInterval,
-                total_chances_limit: chances,
-                user_types: types,
-                total_picked: Math.max(chances, singleData.chances) ?? 0,
-                last_temp_chances_update_at: new Date().getTime(),
-                remove_key_at: remove_until_timestamp_epoch,
-              },
-            });
+            );
 
-            if (!emptyDoneFor[data.for_pn_id]) {
-              emptyDoneFor[data.for_pn_id] = true;
+            if (!emptyDoneFor[emptyDoneForKey]) {
+              emptyDoneFor[emptyDoneForKey] = true;
               const categoryKeys = [
                 data.institution_id,
                 singleData.from_grade,
                 singleData.from_gender,
               ];
               const category = categoryKeys.filter((r) => r != null).join('_');
-              esBulkOperations.push({
-                update: {
-                  _index: ElasticSearchEnumValues.special_user_scores_idx,
-                  _id: main_key,
+              const esKey =
+                data.for_pn_id + singleData.from_grade + singleData.from_gender;
+
+              let main_key = esKey;
+              delete numberIdToCategoryDict[data.for_pn_id]?.[category];
+              esBulkOperations.push(
+                {
+                  update: {
+                    _index: ElasticSearchEnumValues.special_user_scores_idx,
+                    _id: main_key,
+                  },
                 },
-                script: {
-                  source: `
-                    ctx._source.['product_chance_interval'] = params.product_chance_interval;
-                    ctx._source.['total_chances_limit'] = params.total_chances_limit;
-                    ctx._source.['user_types'] = params.user_types;
-                    ctx._source.['remove_key_at'] = params.remove_key_at;
-                `,
-                  params: {
+                {
+                  doc: {
+                    product_chance_interval: productLeastInterval,
+                    total_chances_limit: chances,
+                    permanent_chances: total_permanent_chances,
+                    user_types: types,
+                    remove_key_at:
+                      emptyDoneFor[emptyDoneForKey] == true
+                        ? new Date().getTime() + 2 * 24 * 60 * 60 * 1000
+                        : remove_until_timestamp_epoch,
+                    last_temp_chances_update_at: (prevData[data.for_pn_id]
+                      ?.last_temp_chances_update_at &&
+                    new Date(
+                      prevData[data.for_pn_id]?.last_temp_chances_update_at,
+                    ) > new Date(new Date().getTime() - tempChanceRotationTime)
+                      ? new Date()
+                      : prevData[data.for_pn_id]?.last_temp_chances_update_at
+                    )?.getTime(),
+                  },
+                  upsert: {
+                    number_id: data.for_pn_id,
+                    gi: data.gender,
+                    last_picked_time: null,
+                    permanent_chances: total_permanent_chances,
+                    on_app_id:
+                      prevData[data.for_pn_id]?.on_app_id || data.user_id,
+                    category: category,
+                    last_choosen_time: null,
                     product_chance_interval: productLeastInterval,
                     total_chances_limit: chances,
                     user_types: types,
-                    remove_key_at:
-                      emptyDoneFor[data.for_pn_id] == true
-                        ? new Date().getTime() + 2 * 24 * 60 * 60 * 1000
-                        : remove_until_timestamp_epoch,
+                    total_picked: total_picked,
+                    last_temp_chances_update_at: new Date().getTime(),
+                    remove_key_at: remove_until_timestamp_epoch,
                   },
                 },
-                upsert: {
-                  number_id: data.for_pn_id,
-                  on_app_id:
-                    prevData[data.for_pn_id]?.on_app_id || data.user_id,
-                  last_picked_time: null,
-                  category: category,
-                  last_choosen_time: null,
-                  product_chance_interval: productLeastInterval,
-                  total_chances_limit: chances,
-                  user_types: types,
-                  total_picked: Math.max(chances, singleData.chances) ?? 0,
-                  last_temp_chances_update_at: new Date().getTime(),
-                  remove_key_at: remove_until_timestamp_epoch,
-                },
-                doc_as_upsert: true,
-              });
+              );
             }
           } else {
+            // console.log(`to_delete: ${main_key}`);
             if (
               !(types.includes(1) || types.includes(2) || types.includes(3))
             ) {
+              // console.log(`deleting: ${main_key}`);
               esBulkOperations.push({
                 delete: {
                   _index: ElasticSearchEnumValues.special_user_scores_idx,
@@ -680,23 +790,39 @@ class App {
           }
         }
 
-        const pendingKeys = Object.keys(numberIdToCategory[data.for_pn_id]);
-        console.log({ pendingKeys });
+        const pendingKeys = Object.keys(
+          numberIdToCategoryDict[data.for_pn_id] || {},
+        );
+
+        // fs.appendFileSync(
+        //   'power_user_cron_data',
+        //   JSON.stringify({ pendingKeys }) + '\n\n',
+        // );
         for (let j = 0; j < pendingKeys.length; j++) {
           const key = pendingKeys[i];
-          Object.keys(numberIdToCategory[key]).map((r) => {
-            esBulkOperations.push({
-              delete: {
-                _index: ElasticSearchEnumValues.special_user_scores_idx,
-                _id: numberIdToCategory[key][r],
-              },
-            });
-          });
+          Object.keys(numberIdToCategoryDict[data.for_pn_id]?.[key] ?? {}).map(
+            (r) => {
+              esBulkOperations.push({
+                delete: {
+                  _index: ElasticSearchEnumValues.special_user_scores_idx,
+                  _id: numberIdToCategoryDict[data.for_pn_id]?.[key]?.[r],
+                },
+              });
+            },
+          );
         }
       }
 
       if (esBulkOperations?.length) {
-        await this.esClient.bulk({ body: esBulkOperations }, { ignore: [404] });
+        const response = await this.esClient.bulk(
+          { body: esBulkOperations },
+          { ignore: [404] },
+        );
+        // console.log({ response });
+        // fs.appendFileSync(
+        //   'power_user_cron_data',
+        //   JSON.stringify({ esResponse: response }) + '\n\n',
+        // );
       }
 
       const secondsToWait =
@@ -1107,6 +1233,39 @@ class App {
   //     }
   //   }
 
+  compareGtTime1ToTime2Only(time1: string, time2: string) {
+    if (!time1 || !time2) {
+      return { ans: false, convertedTime1: new Date() };
+    }
+    const now = new Date(time2);
+    const goldenTime = new Date(time1);
+
+    const time1Date = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      goldenTime.getHours(),
+      goldenTime.getMinutes(),
+      goldenTime.getSeconds(),
+    );
+    const time2Date = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate(),
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds(),
+    );
+
+    return { ans: time1Date > time2Date, convertedTime1: time1Date };
+  }
+
+  // special this:
+  // totalInvites =
+  //   data.total_invited +
+  //   2 *
+  //     (data.insti_wise_invite_distribution?.[data.institution_id] ||
+  //       data.total_invites);
   async totalChancesAndProductLeastIntervalCalculator(
     phone_number_id: number,
     singlePowerUserData: {
@@ -1131,30 +1290,44 @@ class App {
       );
     })[0];
 
-    let chances = 0;
-    let rotating_chances = 0;
+    let chances = 0; // total
+    let rotating_chances = 0; // product
+    let temp_chances = 0; // golden_time
+    let total_permanent_chances = 0; // new_user + invites
     let leastInterval = Infinity;
 
-    if (new Date(data.golden_time_end) < new Date()) {
+    // golden time
+    const goldenTimeData = this.compareGtTime1ToTime2Only(
+      data.golden_time_end,
+      new Date().toISOString(),
+    );
+
+    if (data.golden_time_end && goldenTimeData.ans) {
       types.push(userBoostSettings.GoldenTimeReactivation.type);
       chances += userBoostSettings.GoldenTimeReactivation.chances;
+      temp_chances += userBoostSettings.GoldenTimeReactivation.chances;
       leastInterval = Math.min(
         leastInterval,
         userBoostSettings.GoldenTimeReactivation.interval,
       );
       remove_until_timestamp_epoch = Math.min(
         remove_until_timestamp_epoch,
-        new Date(data.golden_time_end).getTime(),
+        new Date(goldenTimeData.convertedTime1).getTime(),
       );
     }
 
-    const totalInvites = data.total_invited + 2 * data.total_invites;
+    // invites
+    const totalInvites =
+      data.total_invited +
+      2 *
+        (data.insti_wise_invite_distribution?.[data.institution_id] ||
+          data.total_invites);
 
     if (powerUserSingleData && totalInvites > powerUserSingleData.chances) {
-      chances += totalInvites - powerUserSingleData.chances;
       if (data.total_invites > powerUserSingleData.chances) {
         types.push(userBoostSettings.HasBeenInvited.type);
         chances += 2 * data.total_invites;
+        total_permanent_chances += 2 * data.total_invites;
         leastInterval = Math.min(
           leastInterval,
           userBoostSettings.HasBeenInvited.interval,
@@ -1163,36 +1336,44 @@ class App {
       if (data.total_invited > powerUserSingleData.chances) {
         types.push(userBoostSettings.HasInvited.type);
         chances += data.total_invited;
+        total_permanent_chances += data.total_invited;
         leastInterval = Math.min(
           leastInterval,
           userBoostSettings.HasInvited.interval,
         );
       }
+      remove_until_timestamp_epoch = Math.min(
+        remove_until_timestamp_epoch,
+        new Date().getTime() + 30 * 60 * 1000,
+      );
     }
 
+    // new user
     if (
       data.creation_datetime &&
       new Date(
         new Date(data.creation_datetime).getTime() + 24 * 60 * 60 * 1000,
-      ) < new Date()
+      ) > new Date()
     ) {
       types.push(userBoostSettings.NewUser.type);
       chances += userBoostSettings.NewUser.chances;
+      total_permanent_chances += userBoostSettings.NewUser.chances;
       leastInterval = Math.min(
         leastInterval,
         userBoostSettings.NewUser.interval,
       );
       remove_until_timestamp_epoch = Math.min(
         remove_until_timestamp_epoch,
-        new Date(data.creation_datetime).getTime(),
+        new Date(data.creation_datetime).getTime() + 24 * 60 * 60 * 1000,
       );
     }
 
     let productLeastInterval = Infinity;
 
+    // features
     if (data.features?.length) {
       data.features.map((r) => {
-        const productChance = productData[r.name]['chances'] ?? 0;
+        const productChance = productData[r.name];
 
         if (productChance) {
           const productCategory = this.getProductCategory(
@@ -1201,7 +1382,7 @@ class App {
             r.expire,
           );
 
-          const singleProductData = productData['premium'][productCategory];
+          const singleProductData = productData[r.name][productCategory];
 
           if (productCategory == 'expired') {
             remove_until_timestamp_epoch = Math.min(
@@ -1235,12 +1416,12 @@ class App {
     });
 
     types = types.sort((a, b) => {
-      const aInterval = [1, 2, 3].includes(a)
+      const aInterval = [1, 2, 3].includes(+a)
         ? productLeastInterval
         : userBoostSettingsTypeMap[a].interval;
-      const bInterval = [1, 2, 3].includes(a)
+      const bInterval = [1, 2, 3].includes(+b)
         ? productLeastInterval
-        : userBoostSettingsTypeMap[a].interval;
+        : userBoostSettingsTypeMap[b].interval;
       return aInterval - bInterval;
     });
 
@@ -1253,9 +1434,10 @@ class App {
       types,
       remove_until_timestamp_epoch,
       rotating_chances,
+      temp_chances,
+      total_permanent_chances,
     };
   }
-
   getProductCategory(
     product_name: string,
     product_count?: number,
@@ -1319,6 +1501,7 @@ class App {
     }
   }
 
+  // also return instiwise distribution of invites
   async getPowerUserData(
     for_number_ids: number[],
     refetch = false,
@@ -1364,6 +1547,41 @@ class App {
     });
 
     if (toFetchFromDb.length) {
+      const pnpData = await this.dataSource.query(
+        `
+      SELECT
+        pntp.phone_number_id,
+        pntp.type,
+        pntp.total_picked,
+        qc.val AS category_value,
+        qsc.val AS subcategory_value
+      FROM
+        phone_number_total_picked pntp
+        LEFT JOIN LATERAL (
+          SELECT
+            split_part(pntp.type, '_', 1) ::integer AS category_id,
+            NULLIF(split_part(pntp.type, '_', 2), '') ::integer AS subcategory_id
+        ) split_ids ON true
+        LEFT JOIN question_category qc ON qc.id = split_ids.category_id
+        LEFT JOIN question_sub_category qsc ON qsc.id = coalesce(null, split_ids.subcategory_id)
+
+          where pntp.phone_number_id In (${for_number_ids.map(
+            (r, idx) => `$${idx + 1}`,
+          )})
+        `,
+        for_number_ids,
+      );
+
+      const pntpData = {};
+      pnpData.map((r) => {
+        if (!pntpData[r.phone_number_id]) {
+          pntpData[r.phone_number_id] = {};
+        }
+
+        pntpData[r.phone_number_id][r.subcategory_value ?? r.category_value] =
+          r.total_picked;
+      });
+
       const dbResult = await this.dataSource.query(
         `
      SELECT
@@ -1380,7 +1598,8 @@ class App {
   um.invite_count AS has_invited,
   pnr.invite_count AS has_been_invited,
   upc.score,
-  -- think of taking score too help in boosting once again after sometime use score or count alternatively
+  -- think of taking score too help in boosting once again after sometime use score or count alternatively, -- bekar
+  upc.total_picked,
   qsc.val AS sub_cat_val,
   qc.val AS cat_val,
   um.gender,
@@ -1391,8 +1610,8 @@ class App {
   gtd_frst.end_timestamp AS frst_end_timestamp,
   gtd_second.start_timestamp AS gtd_second_start_timestamp,
   gtd_second.end_timestamp AS gtd_second_end_timestamp,
-  pnr_data.invite_from_data,
-  pnr_data.instis
+  pnr_data_new.insti_ids,
+  pnr_data_new.invites
 FROM
   phone_number pnr
   LEFT JOIN user_preferred_categories upc on upc.for_pn_id = pnr.id
@@ -1403,14 +1622,24 @@ FROM
   LEFT JOIN user_master um ON um.phone_number_id = pnr.id -- Changed from um.phone_number_id to upc.for_pn_id
   LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
   LEFT JOIN LATERAL (
-    SELECT
-      array_agg(DISTINCT pid.invite_from_data) AS invite_from_data,
-      array_agg(DISTINCT pid.institution_id) AS instis
-    FROM
-      phone_invite_data pid
-    WHERE
-      pid.phone_number_id = pnr.id
-  ) AS pnr_data ON true
+      select
+        ARRAY_AGG(insti_id) as insti_ids,
+        array_agg(invites) as invites
+      from
+        (
+          SELECT
+            SUM(cast(gender_level.value as integer)) as invites,
+            institution_id as insti_id
+          FROM
+            phone_invite_data,
+            JSONB_EACH(phone_invite_data.invite_from_data) AS grade_level,
+            JSONB_EACH(grade_level.value) AS gender_level
+          WHERE
+            phone_invite_data.phone_number_id = pnr.id
+          group by
+            phone_invite_data.institution_id
+        ) as data
+  ) as pnr_data_new on true
   LEFT JOIN LATERAL (
     SELECT
       gtd.id,
@@ -1420,16 +1649,17 @@ FROM
       golden_time_data gtd
     WHERE
       gtd.pn_id = pnr.id
-      and gtd.day_of_the_week = $1
+      and gtd.day_of_the_week In ($1::varchar,((cast($1 as integer)-1+7)%7)::varchar)
       AND (
-        gtd.end_timestamp > now()
+        cast(gtd.end_timestamp as time) > cast(now() as time) AND cast(gtd.start_timestamp as time) < cast(now() as time)
         OR (
-          gtd.start_timestamp > now()
-          AND now() - gtd.start_timestamp < interval '1 hour'
+          cast(gtd.start_timestamp as time) > cast(now() as time)
+          AND cast(now() as time) - cast(gtd.start_timestamp as time) < interval '1 hour'
         )
       )
     ORDER BY
-      gtd.start_timestamp ASC
+        gtd.day_of_the_week desc,
+      cast(gtd.start_timestamp as time) ASC
     LIMIT
       1
   ) AS gtd_frst ON true
@@ -1457,13 +1687,13 @@ FROM
   ) AS gtd_second ON true
   LEFT JOIN LATERAL (
     select
-      array_agg(ff.feature_name) as features,
+      array_agg(ff.feature_category::varchar) as features,
       array_agg(upr.count) as counts,
       array_agg(upr.expiry_time) as expries
     from
       user_product_relation upr
       left join feature ff on ff.id = upr.feature_id
-      and ff.feature_name IN ('premium', 'reveal', 'hint')
+      and ff.feature_category IN ('premium', 'reveal', 'hint')
     where
       upr.user_id = um.id
       and (
@@ -1480,6 +1710,15 @@ WHERE
         [new Date().getDay(), ...for_number_ids],
       );
 
+      // const fs = require('fs');
+
+      // fs.appendFileSync(
+      //   'global_data',
+      //   JSON.stringify({
+      //     db_result: dbResult,
+      //   }) + '\n\n',
+      // );
+
       const localData: {
         [key: number]: powerUserInterface;
       } = {};
@@ -1495,29 +1734,19 @@ WHERE
       dbResult.map(
         (r: {
           for_number_id: string | number;
-          invite_from_data: any;
-          instis: never[];
+          insti_ids: any[];
+          invites: any[];
         }) => {
           if (!numberToInstitutionIdsPopularityGender[r.for_number_id]) {
             numberToInstitutionIdsPopularityGender[r.for_number_id] = {};
           }
-          const jsonData = r.invite_from_data;
-          const institutions = r.instis || [];
+          const invitesList = r.invites;
+          const institutions = r.insti_ids || [];
 
           const institutions_score = {};
 
-          institutions.map((insti: string | number) => {
-            let total_score = 0;
-            jsonData.map(
-              (obj: { [x: string]: { [x: string]: string | number } }) => {
-                Object.keys(obj).map((gradeKey) => {
-                  Object.keys(obj[gradeKey]).map((genderKey) => {
-                    total_score += +obj[gradeKey][genderKey] ?? 0;
-                  });
-                });
-              },
-            );
-            institutions_score[insti] = total_score;
+          institutions.map((insti: string | number, idx) => {
+            institutions_score[insti] = +invitesList[idx];
           });
 
           numberToInstitutionIdsPopularityGender[r.for_number_id] =
@@ -1525,8 +1754,16 @@ WHERE
         },
       );
 
+      // fs.appendFileSync(
+      //   'global_data',
+      //   JSON.stringify({
+      //     numberToInstitutionIdsPopularityGender:
+      //       numberToInstitutionIdsPopularityGender,
+      //   }) + '\n\n',
+      // );
+
       dbResult.map((r: { institution_id: any }) => {
-        tempInstitutionId = r.institution_id;
+        if (r.institution_id) tempInstitutionId = r.institution_id;
       });
 
       dbResult.map(
@@ -1540,6 +1777,7 @@ WHERE
           creation_datetime: any;
           has_been_invited: any;
           frst_start_timestamp: any;
+          total_picked: number;
           frst_end_timestamp: any;
           gtd_second_start_timestamp: Date;
         }) => {
@@ -1551,18 +1789,22 @@ WHERE
           userData[r.for_number_id]['um_id'] = r.user_master_id;
           userData[r.for_number_id]['gender'] = r.gender;
           userData[r.for_number_id]['institution_id'] =
-            r.institution_id ?? tempInstitutionId;
-          userData[r.for_number_id]['invite_count'] = r.has_invited;
+            r.institution_id || tempInstitutionId;
+
+          userData[r.for_number_id]['total_picked'] = r.total_picked || 0;
+          userData[r.for_number_id]['invite_count'] = r.has_invited || 0;
           userData[r.for_number_id]['creation_datetime'] = r.creation_datetime;
           userData[r.for_number_id]['has_been_invited_count'] =
             numberToInstitutionIdsPopularityGender[r.for_number_id][
-              r.institution_id ?? tempInstitutionId
-            ] ?? r.has_been_invited;
+              r.institution_id || tempInstitutionId
+            ] ||
+            r.has_been_invited ||
+            0;
           userData[r.for_number_id]['golden_time_start'] =
             r.frst_start_timestamp;
           userData[r.for_number_id]['golden_time_end'] = r.frst_end_timestamp;
           userData[r.for_number_id]['next_golden_time_in'] =
-            r.gtd_second_start_timestamp ??
+            r.gtd_second_start_timestamp ||
             new Date(new Date().getTime() + 24 * 60 * 60 * 1000);
         },
       );
@@ -1610,16 +1852,22 @@ WHERE
           localData[data.for_number_id].for_pn_id = data.for_number_id;
 
           localData[data.for_number_id].features =
-            userFeatures[data.for_number_id] || [];
+            userFeatures[data.for_number_id]?.filter((r) => r != null) || [];
 
           localData[data.for_number_id].total_invites =
-            userData[data.for_number_id].has_been_invited;
+            userData[data.for_number_id].has_been_invited_count || 0;
 
           localData[data.for_number_id].user_id =
             userData[data.for_number_id].um_id;
 
+          localData[data.for_number_id].gender =
+            userData[data.for_number_id]?.gender;
+
+          localData[data.for_number_id].pntp_data =
+            pntpData[data.for_number_id] ?? {};
+
           localData[data.for_number_id].total_invited =
-            userData[data.for_number_id].invite_count;
+            userData[data.for_number_id].invite_count || 0;
 
           localData[data.for_number_id].creation_datetime =
             userData[data.for_number_id].creation_datetime;
@@ -1633,18 +1881,26 @@ WHERE
           localData[data.for_number_id].next_golden_time_in =
             userData[data.for_number_id]?.next_golden_time_in;
 
+          localData[data.for_number_id].institution_id =
+            userData[data.for_number_id]?.institution_id;
+
+          localData[data.for_number_id].insti_wise_invite_distribution =
+            numberToInstitutionIdsPopularityGender[data.for_number_id];
+
           localData[data.for_number_id]['data'] = [];
         }
 
         localData[data.for_number_id]['data'].push({
-          chances: Math.floor(data.score),
+          chances: data.total_picked || 0,
           from_grade: data.from_grade,
           from_gender: data.from_gender,
           main_category_id: data.main_category_id,
           sub_category_id: data.sub_category_id,
           last_choosen_time: data.last_choosen_time,
-          has_invited: data.has_invited,
-          has_been_invited: data.has_been_invited,
+          has_invited: data.has_invited || 0,
+          has_been_invited:
+            userData[data.for_number_id].has_been_invited_count ??
+            (data.has_been_invited || 0),
           cat_val: data.cat_val,
           sub_cat_val: data.sub_cat_val,
         });
@@ -1670,17 +1926,21 @@ WHERE
 
         if (missedCategories.length == Object.keys(this.categories).length) {
           toReturn[r] = {
+            gender: userData[r]?.gender,
+            pntp_data: pntpData[r] ?? {},
             for_pn_id: r,
+            insti_wise_invite_distribution:
+              numberToInstitutionIdsPopularityGender[r],
             user_id: userData[r].um_id,
             institution_id: userData[r]?.institution_id || tempInstitutionId,
-            features: userFeatures[r]?.filter((r) => !r) || [],
+            features: userFeatures[r]?.filter((r) => r != null) || [],
             total_invites: userData[r]?.has_been_invited_count || 0,
-            total_invited: userData[r]?.invite_count ?? 0,
+            total_invited: userData[r]?.invite_count || 0,
             creation_datetime: userData[r]?.creation_datetime,
             golden_time_start: userData[r]?.golden_time_start,
             golden_time_end: userData[r]?.golden_time_end,
             next_golden_time_in:
-              userData[r]?.next_golden_time_in ??
+              userData[r]?.next_golden_time_in ||
               new Date(new Date().getTime() + 3 * 60 * 60 * 1000),
             data: [],
           };
@@ -1688,30 +1948,30 @@ WHERE
 
         missedCategories.map((cate) => {
           toReturn[r]['data'].push({
-            chances: 0,
+            chances: userData[r]?.total_picked || 0,
             from_grade: userData[r]?.grade,
             from_gender: userData[r]?.gender,
             main_category_id: cate,
             sub_category_id: null,
             last_choosen_time: null,
-            has_invited: userData[r]?.invite_count ?? 0,
-            has_been_invited: userData[r]?.has_been_invited_count ?? 0,
+            has_invited: userData[r]?.invite_count || 0,
+            has_been_invited: userData[r]?.has_been_invited_count || 0,
             cat_val: this.categories[cate],
             sub_cat_val: null,
           });
         });
       });
 
-      Object.keys(localData).map((r) => {
-        promises.push(
-          // TODO: caching only until a min, later will add more caching but to handle updates too
-          this.redisClient.setex(
-            powerUsersDataKey + r,
-            60 * 1000,
-            JSON.stringify(localData[r]),
-          ),
-        );
-      });
+      // Object.keys(localData).map((r) => {
+      //   promises.push(
+      //     // TODO: caching only until a min, later will add more caching but to handle updates too
+      //     this.redisClient.setex(
+      //       powerUsersDataKey + r,
+      //       60 * 1000,
+      //       JSON.stringify(localData[r]),
+      //     ),
+      //   );
+      // });
 
       await Promise.all(promises);
     }

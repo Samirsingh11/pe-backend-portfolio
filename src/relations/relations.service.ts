@@ -434,17 +434,34 @@ select * from old_data left join u1 on true left join u2 on true
     friend_id: number,
     action: RelationActionTypeEnum,
     pushPowerUserevent = true,
+    req_time?: string,
+    sendNotif = true,
   ) {
     if (self_user_id == friend_id) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
     }
+
+    //  TODO engagement
+    // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(
+    //   `random_${Math.random()}_${self_user_id}`,
+    //   {
+    //     currentPage: action,
+    //     eventTIme: req_time,
+    //     isAppInForeground: false,
+    //     social_apps: [],
+    //     device_id: null,
+    //     user_id: self_user_id,
+    //   },
+    //   eventDataListenerNameEnum.device_local_events,
+    //   new Date().getTime(),
+    // );
     let action_plan = this.relationQueryHandler(action);
 
     if (
       action_plan.status_1 == RelationsStatusEnum.sent &&
       action_plan.type == 'insert'
     ) {
-      if (pushPowerUserevent)
+      if (pushPowerUserevent && sendNotif)
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
           `${self_user_id}_${friend_id}`,
           {
@@ -460,7 +477,7 @@ select * from old_data left join u1 on true left join u2 on true
         `friend_request_notification_${friend_id}_${Math.random()}`,
         {
           body: notif.body,
-          bypass_last_notification_send_duration: false,
+          bypass_last_notification_send_duration: true,
           notification_data: JSON.stringify({}),
           notification_type: 'send_request',
           retries: 10,
@@ -475,37 +492,38 @@ select * from old_data left join u1 on true left join u2 on true
       action_plan.type == 'insert'
     ) {
       const notif = notificationDataHandler.acceptRequest();
-      const otherEvents = pushPowerUserevent
-        ? [
-            this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
-              `${self_user_id}_${friend_id}`,
-              {
-                event_type: U2uEventsTypes.approvedReq,
-                from_user_id: self_user_id,
-                to_user_id: friend_id,
-              },
-              eventDataListenerNameEnum.u2u_events,
-              new Date().getTime(),
-            ),
-            this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
-              `${self_user_id}_${friend_id}`,
-              {
-                event_type: U2uEventsTypes.approvedReq,
-                from_user_id: friend_id,
-                to_user_id: self_user_id,
-              },
-              eventDataListenerNameEnum.u2u_events,
-              new Date().getTime(),
-            ),
-          ]
-        : [];
+      const otherEvents =
+        pushPowerUserevent && sendNotif
+          ? [
+              this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+                `${self_user_id}_${friend_id}`,
+                {
+                  event_type: U2uEventsTypes.approvedReq,
+                  from_user_id: self_user_id,
+                  to_user_id: friend_id,
+                },
+                eventDataListenerNameEnum.u2u_events,
+                new Date().getTime(),
+              ),
+              this.cacheHelperService.pushEvent<eventDataListenerNameEnum.u2u_events>(
+                `${self_user_id}_${friend_id}`,
+                {
+                  event_type: U2uEventsTypes.approvedReq,
+                  from_user_id: friend_id,
+                  to_user_id: self_user_id,
+                },
+                eventDataListenerNameEnum.u2u_events,
+                new Date().getTime(),
+              ),
+            ]
+          : [];
       await Promise.all([
         ...otherEvents,
         this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
           `friend_request_notification_${friend_id}_${Math.random()}`,
           {
             body: notif.body,
-            bypass_last_notification_send_duration: false,
+            bypass_last_notification_send_duration: true,
             notification_data: JSON.stringify({}),
             notification_type: 'accept_request',
             retries: 10,
@@ -538,7 +556,7 @@ select * from old_data left join u1 on true left join u2 on true
         break;
     }
 
-    return { relation: result };
+    return result;
   }
 
   async sendBucnhRequest(user_id: number, ids: number[]) {
@@ -568,6 +586,9 @@ select * from old_data left join u1 on true left join u2 on true
             u_id,
             user_id,
             RelationActionTypeEnum.sent_req,
+            true,
+            undefined,
+            false,
           ).catch((e) => e);
         }
         let q_result = await qq.query(
@@ -639,7 +660,9 @@ where
 select
 *
 from
-u1,u2;
+u1
+union all 
+select * from u2;
           `,
           [
             RelationsStatusEnum.sent,
@@ -666,14 +689,18 @@ u1,u2;
           let key = result_keys[i];
           body.push({
             user_id: key.split('_')[0],
-            elements: {
-              friend_id: key.split('_')[1],
-              status: result[key],
-            },
+            elements: [
+              {
+                friend_id: key.split('_')[1],
+                status: result[key],
+              },
+            ],
           });
+          // updt my relation too
 
           if (result[key] == RelationsStatusEnum.approved) {
             const allUsers = [user_id, key.split('_')[0]];
+            const friend_id = key.split('_')[0];
             try {
               // await this.relationsRepo.query(
               //   `UPDATE user_master set num_of_friends=COALESCE(user_master.num_of_friends,0)+1 where id In ($${allUsers.map(
@@ -691,6 +718,21 @@ u1,u2;
               //   'num_of_friends',
               //   1,
               // );
+              const notif = notificationDataHandler.acceptRequest();
+              await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+                `friend_request_notification_${friend_id}_${Math.random()}`,
+                {
+                  body: notif.body,
+                  bypass_last_notification_send_duration: true,
+                  notification_data: JSON.stringify({}),
+                  notification_type: 'accept_request',
+                  retries: 10,
+                  sendDuringGoldenTime: undefined,
+                  title: notif.title,
+                  user_id: friend_id,
+                },
+                eventDataListenerNameEnum.notification_event,
+              );
               await this.userService.updatePersonalData(
                 allUsers,
                 [{ number_of_friends_by: 1 }, { number_of_friends_by: 1 }],
@@ -704,20 +746,18 @@ u1,u2;
 
         await this.searchService.bulkAddOrUpsertElementToFriendsArray(body, 15);
       });
-    } else {
-      await this.relationsRepo.manager.query(
-        `
-              UPDATE
-  user_master
-set
-  has_not_seen_onboarding_screen = null
-where
-  id = $1
-        `,
-        [user_id],
-      );
     }
-
+    await this.relationsRepo.manager.query(
+      `
+        UPDATE
+          user_master
+          set
+          has_not_seen_onboarding_screen = null
+          where
+          id = $1
+      `,
+      [user_id],
+    );
     await this.cacheHelperService.hset(
       this.cacheHelperService.self_user_data + user_id,
       { has_not_seen_onboarding_screen: null },

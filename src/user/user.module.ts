@@ -13,6 +13,7 @@ import { RevealToCategoryData } from './entities/reveal_to_category.entity';
 import { SkipToAttemptData } from './entities/skip_to_attempt.entity';
 import { UserPreferredCategories } from './entities/user_preferred_categories.entity';
 import { QuestionCategory } from '../questions/entities/questions_category.entity';
+import { ImgHelperModule } from '../img_helper/img_helper.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { QuestionCategory } from '../questions/entities/questions_category.entit
     ]),
     forwardRef(() => CacheHelperModule),
     forwardRef(() => SearchModule),
+    forwardRef(() => ImgHelperModule),
   ],
   controllers: [UserController],
   providers: [UserService],

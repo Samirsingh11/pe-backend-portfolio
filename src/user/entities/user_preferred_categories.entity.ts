@@ -17,12 +17,19 @@ import { GenderEnum } from '../enums/user.enum';
 @Entity()
 @Index(
   'user_preferred_categories_unq',
-  ['for_pn_id', 'main_category_id', 'sub_category_id', 'choses'],
+  [
+    'for_pn_id',
+    'from_grade',
+    'from_gender',
+    'main_category_id',
+    'sub_category_id',
+    'choses',
+  ],
   { unique: true, where: 'sub_category_id is not null' },
 )
 @Index(
   'user_preferred_categories_sub_cat_null_unq',
-  ['for_pn_id', 'main_category_id', 'choses'],
+  ['for_pn_id', 'from_grade', 'from_gender', 'main_category_id', 'choses'],
   { unique: true, where: 'sub_category_id is null' },
 )
 export class UserPreferredCategories {
@@ -82,6 +89,12 @@ export class UserPreferredCategories {
 
   @Column({ nullable: true, default: 0 })
   chances: number;
+
+  @Column({ nullable: true, default: null })
+  total_chances: number; // no use
+
+  @Column({ nullable: true, default: null })
+  total_picked: number; // for special user power calculation
 
   @Column({ nullable: true })
   reactivation_chance: number;

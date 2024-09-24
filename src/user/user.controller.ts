@@ -56,7 +56,7 @@ export class UserController {
 
   @Get('delete_acc')
   deleteAccount(@JwtProcessed() jwtDecoded: jwtResponseInterface) {
-    this.userService.deleteAccount(jwtDecoded.user_id);
+    this.userService.deleteAccHandler(jwtDecoded.user_id);
   }
 
   @Get('deactivate_acc')
@@ -70,7 +70,8 @@ export class UserController {
     @Body() getYapsDto: GetYapsDto,
   ) {
     return this.userService.getYaps(
-      getYapsDto.user_id || jwtDecoded.user_id,
+      jwtDecoded.user_id,
+      getYapsDto.user_id,
       jwtDecoded.is_new_user,
     );
   }

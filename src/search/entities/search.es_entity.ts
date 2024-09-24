@@ -135,6 +135,9 @@ export const ActivityDocument = {
       question_id: {
         type: 'keyword',
       },
+      has_seen: {
+        type: 'boolean',
+      },
       selected_time: {
         type: 'date',
         format: 'epoch_millis',
@@ -275,6 +278,9 @@ export const globalScores = {
       on_app_id: {
         type: 'keyword',
       },
+      gi: {
+        type: 'integer',
+      },
     },
   },
 };
@@ -297,6 +303,12 @@ export const specialUsersNew = {
     properties: {
       number_id: {
         type: 'keyword',
+      },
+      gi: {
+        type: 'integer',
+      },
+      permanent_chances: {
+        type: 'integer',
       },
       category: {
         type: 'keyword',

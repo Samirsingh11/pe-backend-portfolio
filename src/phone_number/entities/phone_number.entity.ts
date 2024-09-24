@@ -56,10 +56,16 @@ export class PhoneNumber {
   @CreateDateColumn()
   creation_datetime?: Date;
 
+  @Column({ nullable: true, default: null })
+  unseen_inbox_count?: number;
+
   @Column({
     type: 'int',
     nullable: true,
     default: () => 'gradient_numbers_generator_random()',
   })
   gradient_number?: number;
+
+  @Column({ type: 'jsonb', nullable: true, default: {} })
+  total_special_permanent_picked?: any;
 }

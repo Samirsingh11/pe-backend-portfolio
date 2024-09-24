@@ -6,16 +6,16 @@ import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../user/entities/user.entity';
 import { InstitutionTypeEnum } from '../institution/enums/institution_type.enum';
-import * as csvtojson from 'csvtojson';
+import csvtojson from 'csvtojson';
 import { UserModule } from '../user/user.module';
 import { ActivityModule } from '../activity/activity.module';
 
 @Module({
   imports: [
-    forwardRef(() => CacheHelperModule),
-    forwardRef(() => UserModule),
-    forwardRef(() => ActivityModule),
     TypeOrmModule.forFeature([User]),
+    forwardRef(() => CacheHelperModule),
+    forwardRef(() => ActivityModule),
+    forwardRef(() => UserModule),
   ],
   controllers: [SearchController],
   providers: [SearchService],

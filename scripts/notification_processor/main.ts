@@ -287,6 +287,7 @@ class App {
         )
       )[0];
 
+      // console.log({ lastItem });
       if (lastItem) {
         const singleDataKey = this.mainForRedis + lastItem + 'data';
         const eventData: NotificationEventData = this.parseWithFunction(
@@ -329,6 +330,7 @@ class App {
               lastNotifSendData &&
               valuesToAdd != -1
             ) {
+              // console.log('by passing');
               await this.retrySameEvent(
                 lastItem,
                 valuesToAdd * 1000,
@@ -381,7 +383,7 @@ class App {
                   true,
                 );
 
-                const payloadToSend = {};
+                let payloadToSend = {};
                 if (data.redDotFriendsScreen != null) {
                   payloadToSend['afrd_do'] = data.redDotFriendsScreen;
                 }
@@ -389,11 +391,21 @@ class App {
                   payloadToSend['ara_do'] = data.refetchActivity;
                 }
                 if (data.refetchInbox == true) {
-                  payloadToSend['ara_do'] = data.refetchInbox;
+                  payloadToSend['air_do'] = data.refetchInbox;
                 }
                 if (data.redDotFriendsScreenLastTime != null) {
                   payloadToSend['afs_do'] = data.redDotFriendsScreenLastTime;
                 }
+
+                Object.keys(payloadToSend).map((r) => {
+                  if (payloadToSend[r] != undefined) {
+                    payloadToSend[r] = payloadToSend[r]?.toString();
+                  }
+                });
+
+                // if (Object.keys(payloadToSend).length) {
+                // payloadToSend = JSON.stringify(payloadToSend);
+                // }
 
                 const resp = await admin.messaging().send({
                   token: notificationData.fcm_token,
@@ -420,11 +432,14 @@ class App {
                     body: eventData.body,
                   },
                 });
+                // console.log({ resp });
               });
+
               if (toContinue) {
                 continue;
               }
             } catch (e) {
+              // console.log({ eroror: e });
               await this.retrySameEvent(
                 lastItem,
                 30 * 60 * 1000,
@@ -713,7 +728,7 @@ class App {
         false,
         false,
       );
-      if (inboxFetchTimeOffScreen) {
+      if (!inboxFetchTimeOffScreen) {
         const inboxFetchTimeOnScreen = await this.lastActivityFetchTime(
           user_id,
           false,
@@ -872,7 +887,7 @@ class App {
     let lastTime: Date = new Date(
       new Date().getTime() - 24 * 24 * 60 * 60 * 1000,
     );
-    hasData.hits.hits[0]?._source['friends']?.map((r) => {
+    hasData.hits.hits[0]?._source?.['friends']?.map((r) => {
       lastTime =
         lastTime < new Date(r['last_updt_time'])
           ? new Date(r['last_updt_time'])

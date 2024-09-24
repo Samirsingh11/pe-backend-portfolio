@@ -4,6 +4,6 @@ import { PhaseOfLifeController } from './phase_of_life.controller';
 
 @Module({
   controllers: [PhaseOfLifeController],
-  providers: [PhaseOfLifeService]
+  providers: [PhaseOfLifeService],
 })
 export class PhaseOfLifeModule {}
