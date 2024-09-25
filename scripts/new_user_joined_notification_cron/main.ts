@@ -936,6 +936,7 @@ class App {
 
       const secondsToWait =
         (interval - (new Date().getTime() - lastRunTime.getTime())) / 1000;
+      await this.healthCheck();
       await randomRangeSleep(secondsToWait, secondsToWait);
     }
   }
