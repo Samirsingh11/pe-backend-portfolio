@@ -133,7 +133,6 @@ export class ActivityService {
      
      from activity aa
      inner join activities_options ao on ao.activity_id = aa.id
-     and ao.user_id = $1
      and ao.selected
      inner join user_master um on um.id = aa.attempter_user_id
      and um.is_banned is not true and um.is_deactivated is not true
