@@ -195,8 +195,8 @@ class App {
       }
 
       const interval = {
-        decay_cron: 70 * 60 * 1000,
-        power_user_cron: 40 * 60 * 1000,
+        decay_cron: 15 * 60 * 1000,
+        power_user_cron: 10 * 60 * 1000,
       };
 
       let handeling = 0;
