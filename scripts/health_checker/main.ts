@@ -230,7 +230,6 @@ class App {
           const data = JSON.parse(hashData[r]);
           const serverBias = data['bias'];
           const serverSortedSetKey = r;
-
           if (
             new Date().getTime() - new Date(data['healthCheck']).getTime() <
             (interval[key] ?? healthCheckTime)
@@ -239,7 +238,7 @@ class App {
             activeServersBiases.push(serverBias ?? 1);
           }
         }
-        healths[key] = activeServersLists.length > 0;
+        if (!healths[key]) healths[key] = activeServersLists.length > 0;
       }
 
       let isDanger = false;
@@ -262,7 +261,7 @@ class App {
         slackChannels.healthChecks,
         isDanger,
       );
-      let time = [60, 40];
+      let time = [80, 120];
       if (isDanger) time = [15, 15];
       await randomRangeSleep(time[0], time[1]);
     }
