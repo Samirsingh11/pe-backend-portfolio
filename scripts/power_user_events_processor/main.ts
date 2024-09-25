@@ -443,7 +443,7 @@ class App {
   async start() {
     const set = eventDataListenerNameEnum.power_user_event;
     const randomSufffix = Math.random();
-    this.appName = set + '1';
+    this.appName = set + randomSufffix;
     this.mainForRedis = set;
 
     console.log(`Application starting ${this.appName}...`);

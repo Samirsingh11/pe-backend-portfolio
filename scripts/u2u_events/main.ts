@@ -486,7 +486,7 @@ class App {
   async start() {
     const set = eventDataListenerNameEnum.u2u_events;
     const randomSufffix = Math.random();
-    this.appName = set + '1';
+    this.appName = set + randomSufffix;
     this.mainForRedis = set;
 
     console.log(`Application starting ${this.appName}...`);
