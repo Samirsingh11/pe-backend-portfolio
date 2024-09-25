@@ -237,7 +237,7 @@ class App {
               user2_user_data.chances > 0
               or (user2_user_data.chances = 0 and user2_user_data.reactivation_chance > 1 and user2_user_data.reactivation_chance < 5)
             )
-            and (user2_user_data.inactive is null  OR (user2_user_data.inactive is not null AND user2_user_data.reactivation_chance => 4))
+            and (user2_user_data.inactive is null  OR (user2_user_data.inactive is not null AND user2_user_data.reactivation_chance >= 4))
 
         `);
 
