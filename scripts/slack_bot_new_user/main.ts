@@ -311,11 +311,12 @@ class App {
         };
       });
 
-      await slackShareInstance.sendSlack(
-        data,
-        slackChannels.slackUserData,
-        false,
-      ); //   every some min
+      if (Object.keys(data).length)
+        await slackShareInstance.sendSlack(
+          data,
+          slackChannels.slackUserData,
+          false,
+        ); //   every some min
       await randomRangeSleep(10 * 60 * 1000, 5 * 60 * 1000);
     }
   }
