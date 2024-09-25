@@ -55,14 +55,27 @@ import { globalLogger } from '../app.module';
 import { defaultConstants } from '../app.controller';
 import { RelationsStatusEnum } from '../relations/enums/relations.enum';
 import { v4 } from 'uuid';
+// const vision = require('@google-cloud/vision');
+import { ImageAnnotatorClient } from '@google-cloud/vision';
+import { configService } from '../utils/config_service.util';
 
 export const FIRST_NAME_CHANGE_COUNT = 2;
 export const LAST_NAME_CHANGE_COUNT = 2;
 export const GENDER_NAME_CHANGE_COUNT = 2;
 
+enum Likelihood {
+  UNKNOWN = 'UNKNOWN',
+  VERY_UNLIKELY = 'VERY_UNLIKELY',
+  UNLIKELY = 'UNLIKELY',
+  POSSIBLE = 'POSSIBLE',
+  LIKELY = 'LIKELY',
+  VERY_LIKELY = 'VERY_LIKELY',
+}
+
 @Injectable()
 export class UserService {
   private readonly jwtService: JwtService;
+  private readonly imageAnnotatorClient: ImageAnnotatorClient;
   constructor(
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
@@ -76,6 +89,16 @@ export class UserService {
     @InjectRepository(User) private readonly userRepo: Repository<User>,
   ) {
     this.jwtService = new JwtService();
+    this.imageAnnotatorClient = new ImageAnnotatorClient({
+      projectId: configService.getValue('GCS_STORAGE_PROJECT_ID'),
+      credentials: {
+        client_email: configService.getValue('GCS_STORAGE_CLIENT_EMAIL'),
+        private_key: Buffer.from(
+          configService.getValue('GCS_STORAGE_PRIVATE_KEY'),
+          'base64',
+        ).toString('utf-8'),
+      },
+    });
   }
 
   async login(number: number, app_version: string, req: Request) {
@@ -118,6 +141,8 @@ export class UserService {
       (self_user['deactivation_time'] = self_user['deactivation_time']
         ? new Date(self_user['deactivation_time'])
         : null);
+
+    self_user['hide_top_yaps'] = self_user['hide_top_yaps'] == true;
     self_user['yob'] = self_user['dob'] ? +self_user['dob'] : null;
     self_user['dob_count'] = +self_user['dob_count'];
     self_user['snap_id'] = self_user['snap_id'];
@@ -902,8 +927,54 @@ where
     }
   }
 
+  async imageModeration(user_id: number, filePath: string) {
+    const [result] = await this.imageAnnotatorClient.safeSearchDetection(
+      `gs://${filePath}`,
+    );
+    const flag = [
+      Likelihood.LIKELY.toString(),
+      Likelihood.VERY_LIKELY.toString(),
+    ];
+    let throwError = false;
+    if (
+      result.safeSearchAnnotation.violence == 'LIKELY' ||
+      result.safeSearchAnnotation.violence == 'VERY_LIKELY' ||
+      result.safeSearchAnnotation.violence == 'POSSIBLE'
+    ) {
+      throwError = true;
+    }
+
+    if (
+      result.safeSearchAnnotation.adult == 'LIKELY' ||
+      result.safeSearchAnnotation.adult == 'VERY_LIKELY'
+    ) {
+      throwError = true;
+    }
+
+    if (
+      result.safeSearchAnnotation.medical == 'LIKELY' ||
+      result.safeSearchAnnotation.medical == 'VERY_LIKELY'
+    ) {
+      throwError = true;
+    }
+    if (throwError) {
+      await this.userRepo.query(
+        `
+        insert into
+          user_to_vulgar_img(
+            img_path,
+            "userId",
+            creation_datetime
+          )VALUES ($1,$2,now())
+        `,
+        [filePath, user_id],
+      );
+      throw new BadRequestException(ERROR_MESSAGE.image_moderation_error);
+    }
+  }
+
   async update(jwtDecoded: jwtResponseInterface, updateUserDto: UpdateUserDto) {
-    let { first_name, gender, last_name, profile_pic, snapchat } =
+    let { first_name, gender, last_name, profile_pic, snapchat, top_yaps } =
       updateUserDto;
 
     let is_signup = false;
@@ -919,6 +990,10 @@ where
       } else {
         throw new BadRequestException(ERROR_MESSAGE.CHANGE_COUNT('First name'));
       }
+    }
+
+    if (top_yaps !== undefined && old_user_obj.hide_top_yaps != top_yaps) {
+      upsert_obj['hide_top_yaps'] = top_yaps;
     }
 
     if (snapchat !== undefined && old_user_obj.snap_id != snapchat) {
@@ -961,15 +1036,18 @@ where
     // TODO: img moderation
     if (profile_pic !== undefined && old_user_obj.profile_pic != profile_pic) {
       if (profile_pic) {
-        const url = this.imgHelperService.generatePreSignedRead(
+        await this.imageModeration(jwtDecoded.user_id, profile_pic);
+        const url = await this.imgHelperService.generatePreSignedRead(
           profile_pic.split('/').slice(1).join('/'),
           Bucket.GCS_MAIN_BUCKET_NAME,
         );
         const data = {
-          img_url: url,
+          user_id: old_user_obj.id,
+          name: old_user_obj.first_name,
+          insti: old_user_obj.curr_pol.institution.name,
         };
         await slackShareInstance
-          .sendSlack(data, slackChannels.slackTransaction, false)
+          .sendSlack(data, slackChannels.slackImg, false, url)
           .catch((e) =>
             globalLogger.error(
               `slack send transaction error: ${JSON.stringify(e)}`,

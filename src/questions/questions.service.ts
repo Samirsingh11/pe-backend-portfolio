@@ -435,15 +435,76 @@ export class QuestionsService {
           qq,
         );
 
-        await this.userProductRelationsService.alotProductInTransaction(
-          configService.getValue('ENV') == 'prod' ? 31 : 16,
-          user_id,
-          null,
-          null,
-          false,
-          qq,
-          new Date(),
+        // get attempted questions and premium
+        // await this.searchService.activityFeed();
+        const data = (
+          await this.questionsRepo.query(
+            `
+            select
+            COUNT (DISTINCT aaa.id) as attempted_yaps,
+            CASE
+              WHEN upr.id is not null then true
+              else false
+            end as is_premium
+          from
+            activity aa
+            left join activity aaa on aaa.creation_datetime = aa.creation_datetime
+            and aaa.action = '0'
+            and aaa.attempter_user_id = aa.attempter_user_id
+            left join user_product_relation upr on upr.user_id = aa.attempter_user_id
+            and upr.feature_id = 15
+            and (
+              upr.count > 0
+              OR upr.expiry_time > now()
+            )
+          where
+            aa.id = $1
+          group by
+            aaa.attempter_user_id,
+            upr.id
+          `,
+            [activity_id],
+          )
+        )[0];
+
+        // send notif
+        const gift_diff = Math.max(
+          0,
+          (data.attempted_yaps ?? 0) * (data.is_premium ? 4 : 2),
         );
+
+        if (gift_diff) {
+          const yapNotif = notificationDataHandler.coinsGift(gift_diff);
+          await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+            `notif_${Math.random()}_${result.other_user_pn_id}`,
+            {
+              body: yapNotif.body,
+              title: yapNotif.title,
+              bypass_last_notification_send_duration: true,
+              notification_type: 'coins_gift',
+              notification_data: JSON.stringify({
+                type: 'coins_gift',
+              }),
+              retries: 10,
+              sendDuringGoldenTime: undefined,
+              user_id: user_id,
+            },
+            eventDataListenerNameEnum.notification_event,
+            new Date().getTime() + 10 * 60 * 1000,
+          );
+        }
+
+        if (data?.attempted_yaps)
+          await this.userProductRelationsService.alotProductInTransaction(
+            16,
+            user_id,
+            null,
+            null,
+            false,
+            qq,
+            new Date(),
+            24 + gift_diff,
+          );
       }
       if (result.other_user_id) {
         await this.userService.updatePersonalData(
@@ -2557,9 +2618,16 @@ where
     }
 
     if (to_return.result.length) {
+      const question_creation_time = new Date();
       let params = [];
       to_return.result.map((r) => {
-        params.push(...[jwtDecoded.user_id, prompt_to_id_dict[r.prompt]]);
+        params.push(
+          ...[
+            jwtDecoded.user_id,
+            prompt_to_id_dict[r.prompt],
+            question_creation_time.toISOString(),
+          ],
+        );
       });
       let n = 0;
 
@@ -2594,7 +2662,9 @@ where
       INSERT INTO
         activity(attempter_user_id, question_id, creation_datetime)
       VALUES
-        ${to_return.result.map((r) => `($${++n},$${++n},now())`)} RETURNING id,
+        ${to_return.result.map(
+          (r) => `($${++n},$${++n},$${++n})`,
+        )} RETURNING id,
         question_id;
           `,
           params,

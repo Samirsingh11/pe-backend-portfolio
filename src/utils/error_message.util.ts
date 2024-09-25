@@ -19,4 +19,6 @@ export const ERROR_MESSAGE = {
   account_not_found: `oops! can't find that account 😕`,
   user_not_found: `user not found 😬try checking again!`,
   abusive_word: `oops! that word's not allowed 😬 please choose a different name`,
+  image_moderation_error:
+    'your profile picture wasn’t uploaded because it violates our guidelines',
 };

@@ -67,11 +67,17 @@ export function initGlobalLogger(loggerFactory: LoggerFactory) {
 @Module({
   imports: [
     LoggerModule.forRoot({
-      type: 'Debug',
+      type: 'Gcp-Cloud-Logs',
       level: 'debug',
-      // log_name: configService.getValue('GCP_NETWORK_STREAM_NAME'),
+      log_name: configService.getValue('GCP_NETWORK_STREAM_NAME'),
       rootPath: __filename,
-      // printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
+      projectId: configService.getValue('GCS_STORAGE_PROJECT_ID'),
+      client_email: configService.getValue('GCS_STORAGE_CLIENT_EMAIL'),
+      private_key: Buffer.from(
+        configService.getValue('GCS_STORAGE_PRIVATE_KEY'),
+        'base64',
+      ).toString('utf-8'),
+      printToConsole: configService.getValue('ENV') === 'dev' ? null : null,
     }),
     TypeOrmModule.forFeature([KeyVault]),
     AuthModule,

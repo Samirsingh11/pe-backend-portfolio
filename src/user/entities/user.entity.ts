@@ -196,6 +196,9 @@ export class User {
   @JoinColumn({ name: 'curr_pol_id' })
   curr_pol?: PhaseOfLife;
 
+  @Column({ nullable: true, default: null })
+  hide_top_yaps: boolean;
+
   @Column({
     nullable: true,
     default: null,

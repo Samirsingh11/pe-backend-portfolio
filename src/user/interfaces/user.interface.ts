@@ -59,6 +59,7 @@ export const findUserSelect = {
     },
   },
   deactivation_time: true,
+  hide_top_yaps: true,
   yob: true,
   dob_count: true,
   first_name_change_count: true,

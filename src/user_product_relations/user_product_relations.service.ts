@@ -49,6 +49,8 @@ export class UserProductRelationsService {
     is_coin_product: boolean,
     queryManager: EntityManager,
     fromTime: Date,
+    overrideCount?: number,
+    overrideExpiryDays?: number,
   ) {
     const productData: {
       id: number;
@@ -130,14 +132,17 @@ export class UserProductRelationsService {
       params.push(
         user_id,
         r.id,
-        r.feature_expiry_period
+        overrideExpiryDays ?? r.feature_expiry_period
           ? expiryTimeCreator(
-              r.expiry_period || r.feature_expiry_period,
-              r.expiry_period_type || r.feature_expiry_period_type,
+              overrideExpiryDays ??
+                (r.expiry_period || r.feature_expiry_period),
+              overrideExpiryDays
+                ? ExpiryPeriodTypeEnum.day
+                : r.expiry_period_type || r.feature_expiry_period_type,
               fromTime || new Date(),
             )
           : null,
-        r.count || r.feature_count,
+        overrideCount ?? (r.count || r.feature_count),
         target_user_id,
         question_id,
         is_coin_product,

@@ -19,6 +19,10 @@ import { Constants } from '../auth/constants/jwt_constants.constant';
 import { flatJson } from '../utils/flat_json.util';
 import { ConfigService } from '@nestjs/config';
 import { configService } from '../utils/config_service.util';
+import {
+  slackChannels,
+  slackShareInstance,
+} from '../utils/slack_share.service';
 const twilio = require('twilio');
 const axios = require('axios');
 const qs = require('querystring');
@@ -97,6 +101,15 @@ export class VerificaitonService {
         return;
       }
 
+      if (number[0] == '1') {
+        await slackShareInstance.sendSlack(
+          { [number]: code },
+          slackChannels.otpChannels,
+          false,
+        );
+        return;
+      }
+
       // Request body
       const data = qs.stringify({
         To: `+1${number}`,
@@ -170,8 +183,6 @@ export class VerificaitonService {
       last_send_record: { count: 0, sent_time },
     };
 
-    console.log({ verification_obj });
-
     let time_left = 5 * 60;
 
     await this.cacheHelperService.hset(
@@ -224,7 +235,6 @@ export class VerificaitonService {
       );
     }
 
-    console.log({ retries: otp_data.retries });
     if (otp_data.retries >= 3) {
       throw new BadRequestException(ERROR_MESSAGE.RESENT_OTP_TOO_MANY_ATTEMPTS);
     }

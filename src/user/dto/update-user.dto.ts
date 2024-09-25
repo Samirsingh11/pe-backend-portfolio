@@ -1,5 +1,11 @@
 import { PartialType } from '@nestjs/mapped-types';
-import { IsOptional, IsString, IsNumber, IsEnum } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsNumber,
+  IsEnum,
+  IsBoolean,
+} from 'class-validator';
 import { GradeStatusEnum } from '../../phase_of_life/enums/grade_status.enum';
 
 export class UpdateUserDto {
@@ -14,6 +20,10 @@ export class UpdateUserDto {
   @IsOptional()
   @IsNumber()
   gender: number;
+
+  @IsOptional()
+  @IsBoolean()
+  top_yaps: boolean;
 
   @IsOptional()
   @IsString()

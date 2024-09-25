@@ -21,6 +21,9 @@ export interface GCPLoggerFactoryOptions {
   rootPath: string;
   level: LoggerLevel;
   log_name: string;
+  projectId?: string;
+  client_email?: string;
+  private_key?: string;
   localBackup?: {
     isActive: boolean;
     dir: string;
@@ -55,6 +58,11 @@ export class GCPLoggerFactory implements LoggerFactory, OnModuleDestroy {
       transports: [
         new LoggingWinston({
           logName: this.options.log_name,
+          projectId: this.options.projectId,
+          credentials: {
+            client_email: this.options.client_email,
+            private_key: this.options.private_key,
+          },
         }),
       ],
     });

@@ -7,6 +7,7 @@ export enum slackChannels {
   slackUserData,
   slackImg,
   healthChecks,
+  otpChannels,
 }
 
 class SlackShareData {
@@ -14,6 +15,7 @@ class SlackShareData {
   private slackUserData;
   private slackImg;
   private healthChecks;
+  private otpChannel;
 
   private static _instance;
 
@@ -27,6 +29,9 @@ class SlackShareData {
     this.slackImg = new IncomingWebhook(configService.getValue('slack_img'));
     this.healthChecks = new IncomingWebhook(
       configService.getValue('health_checks'),
+    );
+    this.otpChannel = new IncomingWebhook(
+      configService.getValue('otp_channels'),
     );
   }
 
@@ -73,18 +78,24 @@ class SlackShareData {
     return text;
   }
 
-  async sendSlack(data: Object, channel: slackChannels, danger = false) {
+  async sendSlack(
+    data: Object,
+    channel: slackChannels,
+    danger = false,
+    image_url = null,
+  ) {
     let text = this.textFormatter(data, 1);
     const message = {
       attachments: [
         {
           color: danger ? '#E01E5A' : '#2eb886',
           title: text,
+          image_url,
         },
       ],
     };
     // @ts-ignore
-    await this.slackClient().send(message);
+    await this.slackClient(channel).send(message);
   }
 
   slackClient(channel: slackChannels) {
@@ -97,6 +108,8 @@ class SlackShareData {
         return this.slackImg;
       case slackChannels.healthChecks:
         return this.healthChecks;
+      case slackChannels.otpChannels:
+        return this.otpChannel;
     }
   }
 }

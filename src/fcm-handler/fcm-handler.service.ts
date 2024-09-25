@@ -20,6 +20,12 @@ export const notificationDataHandler = {
 
     return { title, body };
   },
+  coinsGift: (coins: number) => {
+    const title = `rewards from yap 🎁 time to cash in!`;
+    const body = `yap's hooking you with ${coins} coins for crushing 12 polls!`;
+
+    return { title, body };
+  },
 
   someoneJoined: (first_name: string, insti_str: string) => {
     const title = `${first_name} has joined yap`;
