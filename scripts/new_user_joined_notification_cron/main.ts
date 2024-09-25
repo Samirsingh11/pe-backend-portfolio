@@ -1695,6 +1695,7 @@ async function generateProject() {
   "dependencies": {
     "@elastic/elasticsearch": "^8.11.0",
     "jsonfn": "^0.31.0",
+    "@slack/webhook": "7.0.3",
     "pg": "^latest",
     "ioredis": "^latest",
     "typeorm": "^latest"
