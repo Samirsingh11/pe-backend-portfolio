@@ -1471,11 +1471,11 @@ set
             transaction tt
           where
             tt.user_id = $1
-            and tt.transaction_status In ($${status.map(
-              (r, idx) => `$${idx + 1}`,
+            and tt.transaction_status In (${status.map(
+              (r, idx) => `$${idx + 2}`,
             )})
       `,
-      status,
+      [user_id, ...status],
     );
     const toReturn: {
       id: string;
