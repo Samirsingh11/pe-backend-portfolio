@@ -32,6 +32,7 @@ export const defaultConstants = {
   lateInitGradeChangeCount: 5,
   lateInitInstiChangeCount: 2,
   showDeleteAccButtomSheetModal: true,
+  shareQuestionPrompt: `I can't stop stalking their Instagram`,
   // showPremiumPopUpOnPayButton: false,
 };
 
