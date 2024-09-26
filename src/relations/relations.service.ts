@@ -691,8 +691,9 @@ select * from u2;
             user_id: key.split('_')[0],
             elements: [
               {
-                friend_id: key.split('_')[1],
+                friend_id: key.split('_')[1]?.toString(),
                 status: result[key],
+                last_updt_time: new Date().getTime(),
               },
             ],
           });
