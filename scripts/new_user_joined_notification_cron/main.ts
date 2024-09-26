@@ -619,19 +619,18 @@ class App {
     await this.redisClient.zadd(event_name, ...members);
   }
 
-  createFuncToExec = (r: any, singleNotif: any, currUser: any) => {
-    return async (manager: any, redisClient: any, esClient: any) => {
-      const getTopThreeMutualsDesc = [r.id]; // Pre-set value
+  createFuncToExec = async (r: any, singleNotif: any, currUser: any) => {
+    const getTopThreeMutualsDesc = [r.id]; // Pre-set value
 
-      const params = [
-        singleNotif.normalizedNotifTitle,
-        currUser.id,
-        ...getTopThreeMutualsDesc,
-      ];
+    const params = [
+      singleNotif.normalizedNotifTitle,
+      currUser.id,
+      ...getTopThreeMutualsDesc,
+    ];
 
-      const queryResponse = (
-        await manager.query(
-          `
+    const queryResponse = (
+      await this.dataSource.query(
+        `
           WITH
             notif_pre AS (
               SELECT fns.id
@@ -674,21 +673,20 @@ class App {
             )
           SELECT id FROM insert_feed_notif;
           `,
-          params,
-        )
-      )[0];
+        params,
+      )
+    )[0];
 
-      await esClient.update({
-        index: ElasticSearchEnumValues.notif_idx,
+    await this.esClient.update({
+      index: ElasticSearchEnumValues.notif_idx,
+      id: queryResponse.id,
+      doc: {
+        for_user_id: currUser.id,
         id: queryResponse.id,
-        doc: {
-          for_user_id: currUser.id,
-          id: queryResponse.id,
-          creation_datetime: new Date().getTime(),
-        },
-        doc_as_upsert: true,
-      });
-    };
+        creation_datetime: new Date().getTime(),
+      },
+      doc_as_upsert: true,
+    });
   };
 
   async powerUserCron() {
@@ -696,8 +694,6 @@ class App {
     let toRun = true;
 
     const interval = 60 * 1000;
-
-    let funcToExec: (manager, redisClient, esClient) => {};
 
     while (toRun) {
       let lastFetchTime = (
@@ -776,20 +772,10 @@ class App {
                   r.first_name,
                 );
 
-                const funcToExec = this.createFuncToExec(
-                  r,
-                  singleNotif,
-                  currUser,
-                );
-
                 // Add the function execution with loaded variables to promises
                 promises.push(
                   ...[
-                    funcToExec(
-                      this.dataSource,
-                      this.redisClient,
-                      this.esClient,
-                    ),
+                    this.createFuncToExec(r, singleNotif, currUser),
                     this.pushEvent<eventDataListenerNameEnum.notification_event>(
                       `notif_${Math.random()}_${new Date().getTime()}`,
                       {
@@ -809,7 +795,7 @@ class App {
                 );
               }
             });
-            await Promise.all(promises);
+            const result = await Promise.all(promises);
           } else {
             // Get top mutuals
             if (newUsers.length) {
@@ -826,7 +812,7 @@ class App {
               );
 
               // Scoped variables inside funcToExec for top mutuals notifications
-              const funcToExec = async (manager, redisClient, esClient) => {
+              const funcToExec = async () => {
                 const params = [
                   notif.normalizedNotifTitle,
                   currUser.id,
@@ -834,7 +820,7 @@ class App {
                 ];
 
                 const queryResponse = (
-                  await manager.query(
+                  await this.dataSource.query(
                     `
                       WITH
                         notif_pre AS (
@@ -897,11 +883,7 @@ class App {
                 });
               };
 
-              await funcToExec(
-                this.dataSource,
-                this.redisClient,
-                this.esClient,
-              );
+              await funcToExec();
 
               await this.pushEvent<eventDataListenerNameEnum.notification_event>(
                 `notif_${Math.random()}_${new Date().getTime()}`,
