@@ -357,7 +357,7 @@ VALUES
 
             this.indexDocument(doc, ElasticSearchEnumValues.insti_idx);
           })
-          .catch((e) => e),
+          .catch((e) => console.log({ e })),
       ]);
 
       if (i % 500 == 0 && i > 1) {
@@ -444,7 +444,7 @@ VALUES
       bulkBody.push({
         update: {
           _index: ElasticSearchEnumValues.relations_idx,
-          _id: user_id,
+          _id: +user_id,
           retry_on_conflict: retries,
         },
       });
@@ -462,7 +462,10 @@ VALUES
     }
           `,
           params: {
-            data: elements,
+            data: elements.map((r) => {
+              r['friend_id'] = r.friend_id?.toString();
+              return r;
+            }),
           },
         },
       });
@@ -501,13 +504,16 @@ VALUES
             }
           `,
           params: {
-            data: elements,
+            data: elements.map((r) => {
+              r['friend_id'] = r.friend_id?.toString();
+              return r;
+            }),
           },
         },
         upsert: {
           id: +user_id,
           friends: elements.map((element) => ({
-            friend_id: element.friend_id,
+            friend_id: element.friend_id?.toString(),
             status: element.status,
             last_updt_time: new Date().getTime(),
           })),
@@ -566,6 +572,7 @@ VALUES
                   },
                 },
                 inner_hits: {
+                  size: 10000,
                   _source: ['friends.friend_id'],
                 },
               },
@@ -652,17 +659,20 @@ VALUES
                       query: {
                         bool: {
                           must: [{ term: { 'friends.status': status } }],
+                          must_not: [
+                            {
+                              term: {
+                                'friends.friend_id': ids_to_ignore || [],
+                              },
+                            },
+                          ],
                         },
                       },
                       inner_hits: {
+                        size: limit,
                         _source: ['friends.friend_id'],
                       },
                     },
-                  },
-                ],
-                must_not: [
-                  {
-                    terms: { id: ids_to_ignore || [] },
                   },
                 ],
               },
@@ -1345,13 +1355,7 @@ VALUES
     let mustNot = {};
 
     if (exclude_list.length) {
-      mustNot['must_not'] = [
-        {
-          terms: {
-            id: exclude_list,
-          },
-        },
-      ];
+      mustNot['must_not'] = [{ terms: { 'friends.friend_id': exclude_list } }];
     }
 
     const sort = { sort: [] };
@@ -1375,7 +1379,7 @@ VALUES
       });
     }
 
-    const body = await this.elasticsearchService.search({
+    const query = {
       index: ElasticSearchEnumValues.relations_idx,
       size: size,
       body: {
@@ -1389,20 +1393,25 @@ VALUES
                   query: {
                     bool: {
                       must: [{ terms: { 'friends.status': status } }],
+                      ...mustNot,
                     },
                   },
                   inner_hits: {
+                    size: size,
                     _source: ['friends.friend_id'],
                   },
                 },
               },
             ],
-            ...mustNot,
           },
         },
       },
       ...sort,
-    });
+    };
+
+    // const fs = require('fs');
+    // fs.writeFileSync('ajsfasfkjksfajkjsaf', JSON.stringify(query));
+    const body = await this.elasticsearchService.search(query);
 
     let friends =
       body?.hits?.hits[0]?.inner_hits?.friends?.hits?.hits.map(
@@ -2253,6 +2262,7 @@ LIMIT
                   },
                 },
                 inner_hits: {
+                  size: 10000,
                   _source: ['friends.status'],
                 },
               },
@@ -2291,13 +2301,13 @@ LIMIT
               }
             `,
             params: {
-              friendId: friend_id,
+              friendId: friend_id?.toString(),
               newStatus: newStatus,
             },
           },
           query: {
             term: {
-              id: user_id,
+              id: +user_id,
             },
           },
         },
@@ -2323,12 +2333,12 @@ LIMIT
               }
             `,
             params: {
-              friendId: friend_id,
+              friendId: friend_id?.toString(),
             },
           },
           query: {
             term: {
-              id: user_id,
+              id: +user_id,
             },
           },
         },
@@ -3791,7 +3801,7 @@ LIMIT
                 path: 'friends',
                 query: {
                   term: {
-                    status: RelationActionTypeEnum.approve,
+                    'friends.status': RelationsStatusEnum.approved,
                   },
                 },
               },
@@ -3803,7 +3813,11 @@ LIMIT
                 path: 'friends',
                 query: {
                   terms: {
-                    friend_id: [...relations, ...exclude_ids, user_id],
+                    'friends.friend_id': [
+                      ...relations,
+                      ...exclude_ids,
+                      user_id,
+                    ],
                   },
                 },
               },
@@ -3880,18 +3894,18 @@ LIMIT
                         must: [
                           {
                             terms: {
-                              friend_id: relations,
+                              'friends.friend_id': relations,
                             },
                           },
                           {
                             term: {
-                              status: RelationActionTypeEnum.approve,
+                              'friends.status': RelationsStatusEnum.approved,
                             },
                           },
                         ],
                         must_not: {
                           term: {
-                            friend_id: user_id,
+                            'friends.friend_id': user_id,
                           },
                         },
                       },
@@ -4016,7 +4030,7 @@ LIMIT
           },
         },
       };
-      const fs = require('fs');
+      // const fs = require('fs');
       // fs.writeFileSync('asfhashfas', JSON.stringify(body));
       const contactNotOnApp = await this.elasticsearchService.search(body);
 
@@ -5072,5 +5086,16 @@ LIMIT
     return result['aggregations']?.['questions']?.['buckets']?.map(
       (r) => r.key,
     );
+  }
+
+  async updateRelations(user_id: number, relations: any[]) {
+    await this.elasticsearchService.update({
+      index: ElasticSearchEnumValues.relations_idx,
+      // @ts-ignore
+      id: user_id,
+      doc: {
+        friends: relations,
+      },
+    });
   }
 }
