@@ -90,8 +90,8 @@ export class AuthController {
     @GetHeaderCustom(HeadersKeyEnum.DEVICEID) device_id: string,
     @Req() req,
   ) {
-    const fs = require('fs');
-    fs.writeFileSync('auth_ddddd', JSON.stringify(any));
+    // const fs = require('fs');
+    // fs.writeFileSync('auth_ddddd', JSON.stringify(any));
     let data = await this.verificationService.verifyOtp(verifyOtpDto);
 
     if (data.result == '0') {

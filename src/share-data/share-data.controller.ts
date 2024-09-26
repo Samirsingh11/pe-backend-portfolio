@@ -23,12 +23,14 @@ export class ShareDataController {
   async create(
     @Body() createShareDatumDto: CreateShareDatumDto,
     @GetHeaderCustom(HeadersKeyEnum.st) req_time: string,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) DEVICEID: string,
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
   ) {
     const data = await this.shareDataService.create(
       jwtDecoded.user_id,
       createShareDatumDto,
       req_time,
+      DEVICEID,
     );
 
     return data;

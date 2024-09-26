@@ -33,6 +33,7 @@ export const defaultConstants = {
   lateInitInstiChangeCount: 2,
   showDeleteAccButtomSheetModal: true,
   shareQuestionPrompt: `I can't stop stalking their Instagram`,
+  imgLoadTimeMilis: 1000,
   // showPremiumPopUpOnPayButton: false,
 };
 
@@ -72,6 +73,7 @@ export class AppController {
       await redDotHeadersHandler(user_id, this.searchService, req);
     } catch (e) {}
 
+    // check test number is being done on event listning side
     await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(
       `${Math.random()}_${deviceId}`,
       {

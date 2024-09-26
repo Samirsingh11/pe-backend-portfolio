@@ -28,6 +28,7 @@ export class RelationsController {
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() relationHandlerDto: RelationHandlerDto,
     @GetHeaderCustom(HeadersKeyEnum.st) req_time: string,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) DEVICEID: string,
   ) {
     return this.relationsService.relationHandler(
       jwtDecoded.user_id,
@@ -35,6 +36,8 @@ export class RelationsController {
       relationHandlerDto.action,
       undefined,
       req_time,
+      undefined,
+      DEVICEID,
     );
   }
 

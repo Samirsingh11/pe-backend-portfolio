@@ -23,9 +23,6 @@ export class UserDetailedData {
   @JoinColumn({ name: 'user_id' })
   user: User;
 
-  @Column({ nullable: true, default: null })
-  last_active_time: Date;
-
   @Column('text', { array: true, nullable: true })
   device_ids: string[];
 
@@ -38,21 +35,17 @@ export class UserDetailedData {
   @Column({ nullable: true, default: null })
   last_social_apps_update_date: Date;
 
-  // seperator is 0
   @Column({ nullable: true, default: null })
-  session_page_pattern: string;
+  total_time_spent_cummulative_ms: number;
 
   @Column({ nullable: true, default: null })
-  last_page: string;
+  last_active_time: Date;
 
   @Column({ nullable: true, default: null })
-  is_flushed: boolean;
+  last_sesstion_start_time: Date;
 
   @Column({ nullable: true, default: null })
-  new_page_start_time: Date;
-
-  @Column({ nullable: true, default: null })
-  session_start_time: Date;
+  session_seq: number;
 
   @UpdateDateColumn()
   update_datetime: Date;

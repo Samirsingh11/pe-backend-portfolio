@@ -442,10 +442,30 @@ select * from old_data left join u1 on true left join u2 on true
     pushPowerUserevent = true,
     req_time?: string,
     sendNotif = true,
+    deviceId?: string,
   ) {
     if (self_user_id == friend_id) {
       throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
     }
+
+    await this.cacheHelperService
+      .pushEvent<eventDataListenerNameEnum.device_local_events>(
+        `relation_data${self_user_id}_${Math.random()}`,
+        {
+          engagement_type: `relation_${action}`,
+          eventTIme: new Date(req_time).toISOString(),
+          currentPage: null,
+          device_id: deviceId,
+          end_session: false,
+          isAppInForeground: false,
+          social_apps: null,
+          user_id: self_user_id,
+        },
+        eventDataListenerNameEnum.device_local_events,
+      )
+      .catch((e) =>
+        globalLogger.error(`realtion event failed: ${e}, ${JSON.stringify(e)}`),
+      );
 
     //  TODO engagement
     // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(

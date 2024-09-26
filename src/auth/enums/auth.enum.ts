@@ -8,7 +8,7 @@ export enum HeadersKeyEnum {
   AppVersion = 'appV',
   DEVICEID = 'platformunqid',
   APP = 'app',
-  st = 'front_end_enc_time',
+  st = 'st',
 }
 
 export enum AppValuesEnum {

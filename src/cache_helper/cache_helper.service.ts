@@ -107,11 +107,13 @@ export interface u2uEventsData {
 
 interface deviceEventsInterface {
   user_id?: number;
-  currentPage: string;
+  currentPage?: string;
   eventTIme: string;
-  isAppInForeground: boolean;
-  social_apps: string[];
+  isAppInForeground?: boolean;
+  social_apps?: string[];
   device_id?: string;
+  end_session?: boolean;
+  engagement_type?: string;
 }
 
 interface pollsNew {

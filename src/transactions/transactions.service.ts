@@ -96,6 +96,8 @@ export class TransactionsService {
   async createPayment(
     user_id: number,
     createTransactionDto: CreateTransactionDto,
+    req_time?: string,
+    deviceId?: string,
   ) {
     const { amount, transaction_plan_id, question_id, target_user_id } =
       createTransactionDto;
@@ -177,6 +179,28 @@ export class TransactionsService {
             question_id,
             true,
             qq,
+          );
+
+        await this.cacheHelperService
+          .pushEvent<eventDataListenerNameEnum.device_local_events>(
+            `transaction_data${user_id}_${Math.random()}`,
+            {
+              engagement_type: `${transaction_plan_id}_${ProductTypeEnum.coinTransaction}_success`,
+              eventTIme: new Date(req_time).toISOString(),
+              currentPage: null,
+              device_id: deviceId,
+              end_session: false,
+              isAppInForeground: false,
+              social_apps: null,
+              user_id: user_id,
+            },
+            eventDataListenerNameEnum.device_local_events,
+          )
+          .catch((e) =>
+            globalLogger.error(
+              `device local events error push: ${e} ${JSON.stringify(e)}`,
+              e,
+            ),
           );
       } else {
         throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
@@ -959,6 +983,8 @@ export class TransactionsService {
     user_id: number,
     iap_product_id: string,
     purchase_id: string,
+    req_time?: string,
+    device_id?: string,
   ) {
     let funcResponse: {
       message?: string;
@@ -995,6 +1021,28 @@ export class TransactionsService {
           [iap_product_id],
         )
       )[0];
+
+      await this.cacheHelperService
+        .pushEvent<eventDataListenerNameEnum.device_local_events>(
+          `transaction_data_${user_id}_${Math.random()}`,
+          {
+            engagement_type: `${iap_product_id}_${priceFetch.product_type}_success`,
+            eventTIme: new Date(req_time).toISOString(),
+            currentPage: null,
+            device_id: device_id,
+            end_session: false,
+            isAppInForeground: false,
+            social_apps: null,
+            user_id: user_id,
+          },
+          eventDataListenerNameEnum.device_local_events,
+        )
+        .catch((e) =>
+          globalLogger.error(
+            `device_local_events_fail_${e}_ ${JSON.stringify(e)}`,
+            e,
+          ),
+        );
 
       const transaction_plan_id = priceFetch.id;
       const prices = JSON.parse(priceFetch.price);
@@ -1110,7 +1158,13 @@ export class TransactionsService {
     return funcResponse;
   }
 
-  async verifyIAP(user_id: number, token: string, purchase_id: string) {
+  async verifyIAP(
+    user_id: number,
+    token: string,
+    purchase_id: string,
+    req_time: string,
+    device_id: string,
+  ) {
     let funcResponse: {
       message?: string;
       success?: boolean;
@@ -1133,6 +1187,8 @@ export class TransactionsService {
         user_id,
         product.productId,
         purchase_id,
+        req_time,
+        device_id,
       );
 
       if (Object.keys(funcResponse.features).length) {
@@ -1149,6 +1205,7 @@ export class TransactionsService {
             [user_id],
           )
         )[0];
+
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.power_user_event>(
           `power_user_event_${purchase_id}_${Math.random()}`,
           {

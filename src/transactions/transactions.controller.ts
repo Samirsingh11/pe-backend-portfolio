@@ -20,6 +20,8 @@ import { SkipAuth } from '../auth/decorators/skip_auth/skip_auth.decorator';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import { jwtDecode } from 'jwt-decode';
+import { GetHeaderCustom } from '../auth/decorators/get_headers/get_header.decorator';
+import { HeadersKeyEnum } from '../auth/enums/auth.enum';
 
 @Controller('transactions')
 export class TransactionsController {
@@ -29,10 +31,14 @@ export class TransactionsController {
   async pay(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body() createTransactionDto: CreateTransactionDto,
+    @GetHeaderCustom(HeadersKeyEnum.st) req_time: string,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) DEVICEID: string,
   ) {
     return this.transactionsService.createPayment(
       jwtDecoded.user_id,
       createTransactionDto,
+      req_time,
+      DEVICEID,
     );
   }
 
@@ -81,11 +87,15 @@ export class TransactionsController {
   async verifyIap(
     @Body() data: any,
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @GetHeaderCustom(HeadersKeyEnum.st) req_time: string,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) DEVICEID: string,
   ) {
     return await this.transactionsService.verifyIAP(
       jwtDecoded.user_id,
       data.purchase_details.serverVerificationData,
       data.purchase_details.purchase_id,
+      req_time,
+      DEVICEID,
     );
   }
 

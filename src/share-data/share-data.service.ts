@@ -6,6 +6,7 @@ import {
   CacheHelperService,
   eventDataListenerNameEnum,
 } from '../cache_helper/cache_helper.service';
+import { globalLogger } from '../app.module';
 
 @Injectable()
 export class ShareDataService {
@@ -33,6 +34,7 @@ export class ShareDataService {
     self_user_id: number,
     createShareDatumDto: CreateShareDatumDto,
     req_time: string,
+    device_id: string,
   ) {
     const { page_id, raw, resource_id, status, timestamp } =
       createShareDatumDto;
@@ -51,9 +53,31 @@ export class ShareDataService {
     //   eventDataListenerNameEnum.device_local_events,
     //   new Date().getTime(),
     // );
-
     const isInvite =
       page_id.includes('InviteScreen') || page_id.includes('AddFriendScreen');
+
+    await this.cacheHelperService
+      .pushEvent<eventDataListenerNameEnum.device_local_events>(
+        `did_share_or_invite_${self_user_id}_${Math.random()}`,
+        {
+          engagement_type: isInvite
+            ? `invite_${raw}_${status}`
+            : `share_${raw}_${status}`,
+          eventTIme: new Date(req_time).toISOString(),
+          currentPage: null,
+          device_id: device_id,
+          end_session: false,
+          isAppInForeground: false,
+          social_apps: null,
+          user_id: self_user_id,
+        },
+        eventDataListenerNameEnum.device_local_events,
+      )
+      .catch((e) =>
+        globalLogger.error(
+          `invite_deive_event_fail: ${e} ${JSON.stringify(e)}`,
+        ),
+      );
 
     if (isInvite && status == 'ShareResultStatus.success') {
       const data = await this.whichProductToAlot(page_id);

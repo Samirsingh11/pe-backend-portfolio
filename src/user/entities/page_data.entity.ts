@@ -66,6 +66,12 @@ export class NewPageDataStats {
   @Column({ nullable: false })
   endDate: Date;
 
+  @Column({ nullable: true, default: null })
+  drop_off: number;
+
+  @Column({ nullable: true, default: null })
+  drop_off_cumulative: number;
+
   @Column({ nullable: true, default: 0 })
   engagement_total_freq: number;
 

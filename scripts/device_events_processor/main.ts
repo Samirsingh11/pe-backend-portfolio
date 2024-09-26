@@ -451,11 +451,13 @@ interface u2uEventsData {
 
 interface deviceEventsInterface {
   user_id?: number;
-  currentPage: string;
+  currentPage?: string;
   eventTIme: string;
-  isAppInForeground: boolean;
-  social_apps: string[];
+  isAppInForeground?: boolean;
+  social_apps?: string[];
   device_id?: string;
+  end_session?: boolean;
+  engagement_type: string;
 }
 
 type EventDataMapping = {
@@ -540,6 +542,25 @@ class App {
     });
   }
 
+  async pushEvent<K extends eventDataListenerNameEnum>(
+    event_key: string,
+    event_data_obj: EventDataMapping[K],
+    event_name: K,
+    score = new Date().getTime(),
+  ) {
+    const singleDataKey = event_name + event_key + 'data';
+
+    const members = [
+      !Number.isNaN(score) ? new Date().getTime() : score,
+      event_key,
+    ];
+    if (event_name == eventDataListenerNameEnum.options_picked_events) {
+    }
+
+    await this.redisClient.set(singleDataKey, JSON.stringify(event_data_obj));
+    await this.redisClient.zadd(event_name, ...members);
+  }
+
   async pickedEventNew() {
     let toRun = true;
     while (toRun) {
@@ -567,7 +588,45 @@ class App {
         // ! pending page pattern agg
         // ! updt social apps every x diff
 
-        if (eventData && eventData.eventTIme) {
+        let skipEvent = false;
+
+        if (eventData && eventData.user_id) {
+          const userData = await this.dataSource.query(
+            `
+        select
+          um.id
+        from
+          user_master um
+          inner join phone_number pnr on pnr.id = um.phone_number_id
+          and not pnr.number ::text ~ '^1'
+                    
+          where um.id=$1
+            `,
+            [eventData.user_id],
+          );
+
+          if (!userData[0]?.id) {
+            skipEvent = true;
+          }
+        }
+
+        if (eventData) {
+          console.log({
+            eventTIme: eventData.eventTIme,
+            server_time: new Date().getTime(),
+            eventTimeParsed: new Date(eventData.eventTIme).toISOString(),
+          });
+        }
+
+        if (eventData && eventData.eventTIme && !skipEvent) {
+          // push self event after 5 min mark session close
+          await this.pushEvent<eventDataListenerNameEnum.device_local_events>(
+            `terminate_session_events_${eventData.device_id}`,
+            { ...eventData, end_session: true },
+            eventDataListenerNameEnum.device_local_events,
+            new Date(eventData.eventTIme).getTime() + 5 * 60 * 1000,
+          );
+
           // per user sorted set page start date desc
           const user_page_data_key = `user_page_events_${eventData.device_id}`;
           const lastPageData = await this.redisClient.zrevrange(
@@ -576,8 +635,6 @@ class App {
             0,
             'WITHSCORES',
           );
-
-          console.log({ lastPageData });
 
           const lastPage = lastPageData?.[0];
           const lastPageScore = +lastPageData?.[1];
@@ -834,24 +891,93 @@ class App {
           }
 
           if (lastPage != eventData.currentPage) {
+            if (eventData.engagement_type) {
+              let lastPage = (
+                await this.redisClient.zrevrange(
+                  user_page_data_key,
+                  0,
+                  new Date(eventData.eventTIme).getTime(),
+                )
+              )[0];
+
+              lastPage ??= 'NULL';
+
+              eventData.currentPage = lastPage;
+            }
             if (eventData.device_id || eventData.user_id) {
               await this.dataSource.query(
                 `
-                  select
-                      update_page_stats(
-                        $1 ::varchar,
-                        $2 ::timestamp,
-                        $3 ::BIGINT,
-                        $4 ::varchar,
-                        null ::varchar
-                      )
+              with data as (
+   
+    INSERT INTO
+      user_detailed_data(
+        user_id,
+        current_device_id,
+        update_datetime,
+        total_time_spent_cummulative_ms,
+        last_sesstion_start_time,
+        last_active_time,
+        session_seq
+      )
+    VALUES
+      ($5, $8, now(), 0, $2, $2, 0) ON CONFLICT (current_device_id)
+    DO
+    UPDATE
+    set
+      user_id = $5,
+      total_time_spent_cummulative_ms = CASE
+        WHEN $2 ::timestamp - user_detailed_data.last_active_time >= interval '5 minutes' THEN user_detailed_data.total_time_spent_cummulative_ms
+        ELSE COALESCE(
+          user_detailed_data.total_time_spent_cummulative_ms,
+          0
+        ) + (
+          EXTRACT(
+            EPOCH
+            FROM
+              (
+                $2 ::timestamp - user_detailed_data.last_active_time
+              )
+          ) * 1000
+        )
+      END,
+      last_sesstion_start_time = CASE
+        WHEN $2 ::timestamp - user_detailed_data.last_active_time >= interval '5 minutes' THEN $2 ::timestamp
+        ELSE user_detailed_data.last_sesstion_start_time
+      END,
+      last_active_time = $2 ::timestamp,
+      session_seq = CASE
+        WHEN $2 ::timestamp - user_detailed_data.last_active_time >= interval '5 minutes' THEN 0 ::integer
+        ELSE COALESCE(user_detailed_data.session_seq, 0) + 1
+      END RETURNING session_seq
+  )
+select
+  update_page_stats(
+    $1 ::varchar,
+    $2 ::timestamp,
+    $3 ::BIGINT,
+    $4 ::varchar,
+    $6 ::varchar,
+    $7 ::boolean,
+    data.session_seq ::INTEGER
+  )
+from
+  data
+
                 `,
                 [
                   eventData.currentPage,
-                  eventData.eventTIme,
-                  new Date(eventData.eventTIme).getTime() -
-                    (lastPageScore ? new Date(lastPageScore).getTime() : 0),
+                  new Date(eventData.eventTIme).toISOString(),
+                  eventData.engagement_type
+                    ? null
+                    : lastPageScore
+                    ? new Date(eventData.eventTIme).getTime() -
+                      new Date(lastPageScore).getTime()
+                    : 0,
                   lastPage ?? 'start_app',
+                  eventData.user_id,
+                  eventData.engagement_type,
+                  eventData.end_session,
+                  eventData.device_id,
                 ],
               );
 
