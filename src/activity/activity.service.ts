@@ -662,7 +662,7 @@ export class ActivityService {
       activity aa
       inner join activities_options ao_selected on ao_selected.activity_id = aa.id
       and ao_selected.selected is true
-      left join contact_book cb on cb.phone_number_id = ao_selected.contact_id
+      left join contact_book cb on cb.id = ao_selected.contact_id
       inner join user_master um on um.id = $1
       and CASE WHEN cb.phone_number_id is not null then  um.phone_number_id = cb.phone_number_id ELSE true end
       inner join question qq on qq.id = aa.question_id
