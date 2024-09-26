@@ -25,12 +25,13 @@ export const defaultConstants = {
   mixPannelToken: '',
   MilisInboxLoadTime: 500,
   inviteImgBaseUrl: 'http://portfolio.example.invalid/',
-  showCanDonate: false,
+  showCanDonate: true,
   lateInitFirstNameChangeCount: 2,
   lateInitLastNameChangeCount: 2,
   lateInitGenderChangeCount: 2,
   lateInitGradeChangeCount: 5,
   lateInitInstiChangeCount: 2,
+  showDeleteAccButtomSheetModal: true,
   // showPremiumPopUpOnPayButton: false,
 };
 
@@ -48,20 +49,7 @@ export class AppController {
   @SkipAuth()
   @Get('configs')
   async constants() {
-    return {
-      lateInitInstaAppId: '',
-      settingsScreenShareText: 'share the app',
-      mixPannelToken: '',
-      MilisInboxLoadTime: 500,
-      inviteImgBaseUrl: 'http://portfolio.example.invalid/',
-      showCanDonate: false,
-      lateInitFirstNameChangeCount: 2,
-      lateInitLastNameChangeCount: 2,
-      lateInitGenderChangeCount: 2,
-      lateInitGradeChangeCount: 5,
-      lateInitInstiChangeCount: 2,
-      // showPremiumPopUpOnPayButton: false,
-    };
+    return { ...defaultConstants };
   }
 
   @SkipAuth()

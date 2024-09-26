@@ -354,13 +354,13 @@ export class UserService {
 
     if (self_user.deactivation_time != null) {
       try {
-        await this.deleteAccHandler(self_user.id, false);
+        await this.deleteAccHandler(self_user.id, false, self_user);
       } catch (e) {
         if (throw_error) {
           throw e;
         }
+        return null;
       }
-      return null;
     }
 
     const instiLaunch = await this.cacheHelperService.redisFetch(
@@ -1321,8 +1321,8 @@ FROM
     });
   }
 
-  async deleteAccHandler(userId: number, toDelete = true) {
-    const selfUser = await this.findSelfUser(userId);
+  async deleteAccHandler(userId: number, toDelete = true, user?: User) {
+    const selfUser = user ?? (await this.findSelfUser(userId));
     if (true) {
       if (!selfUser.deactivation_time && toDelete) {
         const selfUser = await this.findSelfUser(userId);
