@@ -1049,10 +1049,7 @@ where
         await slackShareInstance
           .sendSlack(data, slackChannels.slackImg, false, url)
           .catch((e) =>
-            globalLogger.error(
-              `slack send transaction error: ${JSON.stringify(e)}`,
-              e,
-            ),
+            globalLogger.error(`slack img send: ${e} ${JSON.stringify(e)}`, e),
           );
         profile_pic = profile_pic.replace('prod-yap/', '');
       }

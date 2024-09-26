@@ -50,6 +50,7 @@ import { randomRangeSleep } from '../utils/sleep.util';
 import { UserProductRelationsService } from '../user_product_relations/user_product_relations.service';
 import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
 import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
+import { globalLogger } from '../app.module';
 
 export const inAppSuggestionsTitle = {
   0: ['pending friends'],
@@ -106,27 +107,32 @@ export class ContactBookService {
     // invite grades
 
     // we do not have grade so only sort through mutuals
-    const resultData = await this.inAppSuggestions(
-      jwtDecoded.user_id,
-      true,
-      false,
-      undefined,
-      50,
-      false,
-    );
-    let result = {};
+    try {
+      const resultData = await this.inAppSuggestions(
+        jwtDecoded.user_id,
+        true,
+        false,
+        undefined,
+        50,
+        false,
+      );
+      let result = {};
 
-    Object.keys(resultData).map((r) => {
-      if ([1, 2, 3].includes(resultData[r].page_type)) {
-        if (result[r] == null) {
-          result[r] = [];
+      Object.keys(resultData).map((r) => {
+        if ([1, 2, 3].includes(resultData[r].page_type)) {
+          if (result[r] == null) {
+            result[r] = [];
+          }
+
+          result[r] = resultData[r].results;
         }
+      });
 
-        result[r] = resultData[r].results;
-      }
-    });
-
-    return result;
+      return result;
+    } catch (e) {
+      globalLogger.error(`suggestions error: ${e} ${JSON.stringify(e)}`, e);
+      return {};
+    }
   }
 
   async uploadContactHandler(data: { user_id: number; contact: string }) {
