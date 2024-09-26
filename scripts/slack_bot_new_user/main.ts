@@ -294,7 +294,7 @@ class App {
               LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
               LEFT JOIN institution ii ON ii.id = pol.institution_id
             WHERE
-              um.has_not_seen_onboarding_screen
+              um.has_not_seen_onboarding_screen is not true
             GROUP BY
               ii.name,
               ii.waitlist_launch
