@@ -277,7 +277,7 @@ class App {
       await this.healthCheck();
 
       const dataDb = await this.dataSource.query(`
-      SELECT
+   SELECT
               ii.name,
               ii.waitlist_launch,
               COUNT(DISTINCT um.id) AS total_users,
@@ -288,13 +288,14 @@ class App {
               COUNT(DISTINCT CASE 
                 WHEN DATE(um.creation_datetime) = CURRENT_DATE - INTERVAL '1 day 5 hours 30 minutes'
                 THEN um.id 
-              END) AS yesterday_onboarded
+              END) AS yesterday_onboarded,
+              array_agg(pnr.number)
             FROM
               user_master um
               LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
               LEFT JOIN institution ii ON ii.id = pol.institution_id
-            WHERE
-              um.has_not_seen_onboarding_screen is not true
+INNER JOIN phone_number pnr ON pnr.id = um.phone_number_id AND pnr.number::text NOT ILIKE '1%'
+
             GROUP BY
               ii.name,
               ii.waitlist_launch
