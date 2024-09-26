@@ -572,7 +572,7 @@ VALUES
                   },
                 },
                 inner_hits: {
-                  size: 10000,
+                  size: 100,
                   _source: ['friends.friend_id'],
                 },
               },
@@ -669,7 +669,7 @@ VALUES
                         },
                       },
                       inner_hits: {
-                        size: limit,
+                        size: Math.min(100, limit),
                         _source: ['friends.friend_id'],
                       },
                     },
@@ -1397,7 +1397,7 @@ VALUES
                     },
                   },
                   inner_hits: {
-                    size: size,
+                    size: Math.min(size, 100),
                     _source: ['friends.friend_id'],
                   },
                 },
@@ -2262,7 +2262,7 @@ LIMIT
                   },
                 },
                 inner_hits: {
-                  size: 10000,
+                  size: 100,
                   _source: ['friends.status'],
                 },
               },
@@ -2505,6 +2505,7 @@ LIMIT
                   },
                 },
                 inner_hits: {
+                  size: 100,
                   _source: ['friends.friend_id', 'friends.status'],
                 },
               },

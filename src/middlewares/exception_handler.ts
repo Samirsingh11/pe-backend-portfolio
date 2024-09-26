@@ -17,6 +17,7 @@ import { AxiosError } from 'axios';
 import { TypeORMError } from 'typeorm';
 import { configService } from '../utils/config_service.util';
 import { LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib';
+import { ERROR_MESSAGE } from '../utils/error_message.util';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -83,7 +84,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       r:
         exception instanceof HttpException
           ? exception.getResponse()
-          : 'something went wrong',
+          : ERROR_MESSAGE.INTERNAL_SERVER_EXCEPTION,
       //   * need to log the errors somewhere.
       message:
         exception instanceof NotFoundException ||
@@ -93,7 +94,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
         exception instanceof InternalServerErrorException ||
         exception instanceof NotImplementedException
           ? exception.message
-          : 'Something went wrong. Please try again in sometime.',
+          : ERROR_MESSAGE.INTERNAL_SERVER_EXCEPTION,
 
       ...error_definition,
     };
