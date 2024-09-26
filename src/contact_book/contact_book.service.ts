@@ -53,7 +53,7 @@ import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 import { globalLogger } from '../app.module';
 
 export const inAppSuggestionsTitle = {
-  0: ['pending friends'],
+  0: ['pending friends', 'Pending Friends'],
   1: ['friends of friends', 'Friends of Friends'],
   2: ['from school', 'From School'],
   3: ['from contact', 'From Contact'],
