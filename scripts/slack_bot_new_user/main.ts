@@ -294,7 +294,7 @@ class App {
               user_master um
               LEFT JOIN phase_of_life pol ON pol.id = um.curr_pol_id
               LEFT JOIN institution ii ON ii.id = pol.institution_id
-INNER JOIN phone_number pnr ON pnr.id = um.phone_number_id AND pnr.number::text NOT ILIKE '1%'
+            INNER JOIN phone_number pnr ON pnr.id = um.phone_number_id AND pnr.number::text NOT ILIKE '1%'
 
             GROUP BY
               ii.name,
@@ -318,7 +318,7 @@ INNER JOIN phone_number pnr ON pnr.id = um.phone_number_id AND pnr.number::text 
           slackChannels.slackUserData,
           false,
         ); //   every some min
-      await randomRangeSleep(10 * 60 * 1000, 5 * 60 * 1000);
+      await randomRangeSleep(30 * 1000, 20 * 1000);
     }
   }
 
