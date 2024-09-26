@@ -27,6 +27,7 @@ import { UserTile } from '../user/interfaces/user.interface';
 import { initialsGenerator } from '../utils/initials_generator.util';
 import { notificationDataHandler } from '../fcm-handler/fcm-handler.service';
 import { globalLogger } from '../app.module';
+import { LinkshorteningMessagingServiceDomainAssociationContextImpl } from 'twilio/lib/rest/messaging/v1/linkshorteningMessagingServiceDomainAssociation';
 
 @Injectable()
 export class RelationsService {
@@ -240,7 +241,7 @@ u1,old_status,u2;`,
         self_user_id.toString(),
         [
           {
-            friend_id: friend_id,
+            friend_id: friend_id?.toString(),
             status: response[0].status,
             last_updt_time: new Date().getTime(),
           },
@@ -276,7 +277,7 @@ u1,old_status,u2;`,
           friend_id.toString(),
           [
             {
-              friend_id: self_user_id,
+              friend_id: self_user_id?.toString(),
               status: response[0].oppo_status,
               last_updt_time: new Date().getTime(),
             },
@@ -373,6 +374,10 @@ select * from old_data left join u1 on true left join u2 on true
       );
 
       let result = {};
+
+      if (!resp || !resp?.[0]) {
+        return;
+      }
 
       resp.map((r) => {
         result[r.user_1_id] = r.status;
@@ -868,5 +873,45 @@ select * from u2;
     }
 
     return result;
+  }
+
+  async relationFix() {
+    const query = await this.relationsRepo.query(`
+select
+	*
+from
+  relation rr
+      `);
+
+    const toInsert = [];
+
+    const listDict = {};
+
+    const ids = [];
+
+    query.map((r) => {
+      if (!listDict[r.user_1_id]) {
+        listDict[r.user_1_id] = [];
+        ids.push(r.user_1_id);
+      }
+
+      listDict[r.user_1_id].push({
+        friend_id: r.user_2_id?.toString(),
+        last_updt_time: new Date(r.creation_datetime).getTime(),
+        status: r.status,
+      });
+    });
+
+    // const fs = require('fs');
+    // fs.writeFileSync('asjdadsjnasdjndjsna', JSON.stringify(listDict));
+
+    // await this.sear
+
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+
+      await this.searchService.updateRelations(id, listDict[id]);
+      console.log(`fixed for: ${id}`);
+    }
   }
 }
