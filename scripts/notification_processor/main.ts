@@ -510,6 +510,7 @@ class App {
   }> {
     const cacheTime = 16 * 60 * 1000;
 
+    // turning off cache
     const currentGoldenTimeDataKey = `user_notif_data_${user_id}`;
     const cachedData = await this.redisClient.hgetall(currentGoldenTimeDataKey);
     let jsonData: {
@@ -520,7 +521,7 @@ class App {
       checkNextGoldenTime: string;
     } | null = cachedData as any;
 
-    if (!jsonData || !Object.keys(cachedData).length) {
+    if (!jsonData || !Object.keys(cachedData).length || true) {
       const data = (
         await this.dataSource.query(
           `
