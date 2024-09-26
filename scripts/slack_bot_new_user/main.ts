@@ -316,7 +316,7 @@ class App {
         await slackShareInstance
           .sendSlack(data, slackChannels.slackUserData, false)
           .catch((e) => console.log(e)); //   every some min
-      await randomRangeSleep(30, 10);
+      await randomRangeSleep(120, 60);
     }
   }
 
