@@ -1076,17 +1076,20 @@ export class TransactionsService {
         )
       )[0];
 
-      const productData = {
-        purchased: priceFetch.product_name,
-      };
-      await slackShareInstance
-        .sendSlack(productData, slackChannels.slackTransaction, false)
-        .catch((e) =>
-          globalLogger.error(
-            `slack send transaction error: ${JSON.stringify(e)}`,
-            e,
-          ),
-        );
+      if (priceFetch.product_type != ProductTypeEnum.coinTransaction) {
+        const productData = {
+          purchased: priceFetch.product_name,
+          price: +amount,
+        };
+        await slackShareInstance
+          .sendSlack(productData, slackChannels.slackTransaction, false)
+          .catch((e) =>
+            globalLogger.error(
+              `slack send transaction error: ${JSON.stringify(e)}`,
+              e,
+            ),
+          );
+      }
 
       await this.userProductRelationsService.alotProducts(
         transaction_plan_id,

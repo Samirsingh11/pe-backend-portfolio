@@ -445,7 +445,8 @@ export class QuestionsService {
             CASE
               WHEN upr.id is not null then true
               else false
-            end as is_premium
+            end as is_premium,
+            um.first_name
           from
             activity aa
             left join activity aaa on aaa.creation_datetime = aa.creation_datetime
@@ -457,11 +458,13 @@ export class QuestionsService {
               upr.count > 0
               OR upr.expiry_time > now()
             )
+            left join user_master um on um.id=aa.attempter_user_id
           where
             aa.id = $1
           group by
             aaa.attempter_user_id,
-            upr.id
+            upr.id,
+            um.id
           `,
             [activity_id],
           )
@@ -474,7 +477,10 @@ export class QuestionsService {
         );
 
         if (gift_diff) {
-          const yapNotif = notificationDataHandler.coinsGift(gift_diff);
+          const yapNotif = notificationDataHandler.coinsGift(
+            data.first_name,
+            gift_diff,
+          );
           await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
             `notif_${Math.random()}_${result.other_user_pn_id}`,
             {
@@ -1586,6 +1592,9 @@ where
         newPrevSuggestedUserScores,
       );
     }
+
+    // const fs = require('fs');
+    // fs.writeFileSync('options_data', JSON.stringify(response));
     return response;
   }
 
@@ -4676,11 +4685,18 @@ where
     const paramsStr = [];
     let paramsn = 0;
 
+    const questionsDone = {};
+
     data.map((r) => {
-      params.push(r.prompt, r.categories, r.sub_categories, r.emoji);
-      paramsStr.push(
-        `($${++paramsn},$${++paramsn},$${++paramsn},$${++paramsn})`,
-      );
+      if (!questionsDone[r.prompt]) {
+        questionsDone[r.prompt] = 1;
+        params.push(r.prompt, r.categories, r.sub_categories, r.emoji);
+        paramsStr.push(
+          `($${++paramsn},$${++paramsn},$${++paramsn},$${++paramsn})`,
+        );
+      } else {
+        console.log('dublicate');
+      }
       // paramsStr.push(`('${r.prompt}','${r.categories}',${})`)
     });
 
@@ -4752,13 +4768,15 @@ where
             select
               id
             from
-              insert_cat_data
+              insert_sub_cat_data
             where
-              insert_cat_data.val = input_data.sub_category
+              insert_sub_cat_data.val = input_data.sub_category
           )
         )
       from
         input_data
+
+        ON CONFLICT (prompt) DO UPDATE set emoji=EXCLUDED.emoji,question_category_id=EXCLUDED.question_category_id,question_subcategory_id=EXCLUDED.question_subcategory_id
       `,
       params,
     );

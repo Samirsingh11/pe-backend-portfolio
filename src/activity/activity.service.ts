@@ -852,9 +852,16 @@ export class ActivityService {
       from
         activity aa
         inner join activities_options ao on ao.activity_id = aa.id
-        and ao.user_id = $2
         and ao.selected is true
-        left join user_master um on um.id = aa.attempter_user_id and um.is_deactivated is not true and um.is_banned is not true
+        left join contact_book cb on cb.id = ao.contact_id
+        inner join user_master um2 on um2.id = $2
+        and CASE
+          WHEN cb.id is not null then um2.phone_number_id = cb.phone_number_id
+          ELSE TRUE
+        END
+        left join user_master um on um.id = aa.attempter_user_id
+        and um.is_deactivated is not true
+        and um.is_banned is not true
       where
         aa.id = $1
             `,

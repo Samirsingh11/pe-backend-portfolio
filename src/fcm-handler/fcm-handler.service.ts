@@ -20,8 +20,8 @@ export const notificationDataHandler = {
 
     return { title, body };
   },
-  coinsGift: (coins: number) => {
-    const title = `rewards from yap 🎁 time to cash in!`;
+  coinsGift: (name: string, coins: number) => {
+    const title = `rewards for ${name} 🎁`;
     const body = `yap's hooking you with ${coins} coins for crushing 12 polls!`;
 
     return { title, body };
