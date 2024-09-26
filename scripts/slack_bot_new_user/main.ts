@@ -313,12 +313,10 @@ class App {
       });
 
       if (Object.keys(data).length)
-        await slackShareInstance.sendSlack(
-          data,
-          slackChannels.slackUserData,
-          false,
-        ); //   every some min
-      await randomRangeSleep(30 * 1000, 20 * 1000);
+        await slackShareInstance
+          .sendSlack(data, slackChannels.slackUserData, false)
+          .catch((e) => console.log(e)); //   every some min
+      await randomRangeSleep(30, 10);
     }
   }
 
