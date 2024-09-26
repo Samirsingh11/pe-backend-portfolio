@@ -359,7 +359,10 @@ class App {
 
     // console.log({ allGrades }, { allGradesDict });
 
-    const nearGrades = [currGrade, ...measure[institutionType][currGrade]];
+    const nearGrades = [
+      currGrade,
+      ...(measure[institutionType][currGrade] || []),
+    ];
 
     // console.log({ nearGrades });
 
@@ -745,10 +748,12 @@ class App {
           left join user_master um on um.phone_number_id=u2u.to_pn_id
           left join phase_of_life pol on pol.id=um.curr_pol_id 
           left join contact_book cb on cb.user_id=$1 and cb.phone_number_id=u2u.to_pn_id
+          left join user2_user_data self_u2u on self_u2u.user_1_id=$1 and self_u2u.to_pn_id=u2u.to_pn_id
         where
           u2u.user_1_id In (${user_ids.map((r, idx) => `$${++paramn}`)})
           and u2u.inactive is not true
-          and question_subcategory_id is not null
+          and self_u2u.id is null
+          and u2u.question_subcategory_id is not null
           and u2u.shared is not true
           and CASE WHEN um.id is not null and pol.grade_status IN (${nearGrades.map(
             (r) => `$${++paramn}`,
