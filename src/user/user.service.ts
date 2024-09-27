@@ -197,7 +197,7 @@ export class UserService {
       curr_pol: user.curr_pol,
       gender: user.gender,
       last_name: user.last_name,
-      num_of_flames: user.num_of_flames,
+      num_of_yaps: user.num_of_flames ?? user['num_of_yaps'],
       num_of_friends: user.num_of_friends,
       profile_pic: user.profile_pic,
     } as findOtherUserInterface;
@@ -247,6 +247,8 @@ export class UserService {
       });
       for (let i = 0; i < user_objs.length; i++) {
         // @ts-ignore
+        user_objs[i]['num_of_yaps'] = user_objs[i]['num_of_flames'];
+        // @ts-ignore
         result[user_objs[i].id] = user_objs[i];
       }
     }
@@ -263,6 +265,7 @@ export class UserService {
         if (limited_object) {
           delete friend_obj['gender'];
           delete friend_obj['num_of_friends'];
+          delete friend_obj['num_of_yaps'];
           delete friend_obj['num_of_flames'];
           delete friend_obj['curr_pol'];
         }
@@ -388,6 +391,9 @@ export class UserService {
       invite_count_by?: number;
       grade_change_count_increase_by?: number;
       insti_change_count_increase_by?: number;
+      pending_yaps_count_increase_by?: number; // all 3 upto these 2 in the bottom
+      pending_friend_requests_increase_by?: number;
+      not_revealed_inboxes_increase_by?: number;
     }[],
     manager?: any,
     only_redis = false,
@@ -442,6 +448,27 @@ export class UserService {
               `grade_change_count=COALESCE(user_master.grade_change_count,0) + $${++paramn}`,
             );
             params.push(data.grade_change_count_increase_by);
+          }
+
+          if (data.pending_yaps_count_increase_by) {
+            queryParams.push(
+              `pending_yaps_count=COALESCE(user_master.pending_yaps_count,0) + $${++paramn}`,
+            );
+            params.push(data.pending_yaps_count_increase_by);
+          }
+
+          if (data.pending_friend_requests_increase_by) {
+            queryParams.push(
+              `pending_friend_requests=COALESCE(user_master.pending_friend_requests,0) + $${++paramn}`,
+            );
+            params.push(data.pending_friend_requests_increase_by);
+          }
+
+          if (data.not_revealed_inboxes_increase_by) {
+            queryParams.push(
+              `not_revealed_inboxes=COALESCE(user_master.not_revealed_inboxes,0) + $${++paramn}`,
+            );
+            params.push(data.not_revealed_inboxes_increase_by);
           }
 
           const redisExists = await this.cacheHelperService.keyExists(redisKey);
@@ -1322,6 +1349,9 @@ FROM
     const selfUser = user ?? (await this.findSelfUser(userId));
     if (true) {
       if (!selfUser.deactivation_time && toDelete) {
+        await this.cacheHelperService.keyDelete(
+          this.cacheHelperService.numberIdToUserId + user.phone_number.id,
+        );
         const selfUser = await this.findSelfUser(userId);
         const deleteTokenId = v4();
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.new_user_event>(
