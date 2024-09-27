@@ -551,7 +551,7 @@ class App {
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
-      !Number.isNaN(score) ? new Date().getTime() : score,
+      Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
     if (event_name == eventDataListenerNameEnum.options_picked_events) {
@@ -610,17 +610,9 @@ class App {
           }
         }
 
-        if (eventData) {
-          console.log({
-            eventTIme: eventData.eventTIme,
-            server_time: new Date().getTime(),
-            eventTimeParsed: new Date(eventData.eventTIme).toISOString(),
-          });
-        }
-
-        if (eventData && eventData.eventTIme && !skipEvent) {
+        if (eventData && eventData.eventTIme) {
           // push self event after 5 min mark session close
-          if (!eventData.end_session) {
+          if (!eventData.end_session && !skipEvent) {
             await this.pushEvent<eventDataListenerNameEnum.device_local_events>(
               `terminate_session_events_${eventData.device_id}`,
               { ...eventData, end_session: true },
@@ -642,8 +634,9 @@ class App {
           const lastPageScore = +lastPageData?.[1];
 
           if (eventData && eventData.user_id) {
-            await this.dataSource.query(
-              `
+            if (!eventData.end_session)
+              await this.dataSource.query(
+                `
             WITH
               input_params AS (
                 SELECT
@@ -700,7 +693,7 @@ class App {
                   input_params
               ),
               time_windows AS (
-                SELECT
+                 SELECT
                   id,
                   pn_id,
                   day_of_the_week,
@@ -709,15 +702,17 @@ class App {
                   last_active,
                   count,
                   CASE
-                    WHEN lead(start_timestamp) OVER (
+                    WHEN LAG(end_timestamp) OVER (
                       ORDER BY
                         start_timestamp
-                    ) IS NOT NULL
-                    AND lead(start_timestamp) OVER (
-                      ORDER BY
-                        start_timestamp
-                    ) <= end_timestamp + interval '5 minutes' THEN 0
-                    ELSE 1
+                    ) IS NULL
+                    OR start_timestamp > (
+                      LAG(end_timestamp) OVER (
+                        ORDER BY
+                          start_timestamp
+                      ) + interval '5 minutes'
+                    ) THEN 1
+                    ELSE 0
                   END AS new_window
                 FROM
                   existing_data
@@ -792,11 +787,11 @@ class App {
                   -- off shiting if big diffference like 10 min
                   to_timestamp(
                     CASE
-                      WHEN FALSE AND weighted_start < extract(
+                      WHEN TRUE AND weighted_start < extract(
                         epoch
                         from
                           start_timestamp
-                      ) - 600 THEN weighted_start
+                      ) - 120 THEN weighted_start
                       ELSE extract(
                         epoch
                         from
@@ -807,11 +802,11 @@ class App {
                    -- off shiting if big diffference like 10 min
                   to_timestamp(
                     CASE
-                      WHEN FALSE AND weighted_end > extract(
+                      WHEN TRUE AND weighted_end > extract(
                         epoch
                         from
                           end_timestamp
-                      ) + 600 THEN weighted_end
+                      ) + 120 THEN weighted_end
                       ELSE extract(
                         epoch
                         from
@@ -884,15 +879,18 @@ class App {
                   merged_windows
               );
             `,
-              [
-                eventData.user_id,
-                new Date(eventData.eventTIme).getDay().toString(),
-                eventData.eventTIme,
-              ],
-            );
+                [
+                  eventData.user_id,
+                  new Date(eventData.eventTIme).getDay().toString(),
+                  eventData.eventTIme,
+                ],
+              );
           }
 
-          if (lastPage != eventData.currentPage || eventData.end_session) {
+          if (
+            (lastPage != eventData.currentPage || eventData.end_session) &&
+            !skipEvent
+          ) {
             if (eventData.engagement_type) {
               let lastPage = (
                 await this.redisClient.zrevrange(
@@ -972,12 +970,11 @@ select
   )
 from
   data
-
                 `,
                 [
                   eventData.currentPage,
                   new Date(eventData.eventTIme).toISOString(),
-                  eventData.engagement_type
+                  eventData.engagement_type || eventData.end_session
                     ? null
                     : lastPageScore
                     ? new Date(eventData.eventTIme).getTime() -
@@ -1004,153 +1001,6 @@ from
               await this.redisClient.expire(user_page_data_key, 1.5 * 60 * 60);
             }
           }
-
-          //             await this.dataSource.query(
-          //               `
-          //            WITH
-          //            insert_page_data as (
-          // 	INSERT into page_data(page_name) VALUES ($4) on conflict (page_name) do nothing
-          // ),
-          //                    uddexists as (
-          //         insert into
-          //           "public"."user_detailed_data" (
-          //             "current_device_id",
-          //             "device_ids",
-          //             "social_apps_installed",
-          //             "update_datetime"
-          //           )
-          //         values
-          //           ($5, '{}', '{}', now()) on conflict (current_device_id)
-          //         do
-          //           nothing
-          //       ),
-          //         input_data AS (
-          //           SELECT
-          //             dd.day_of_the_week,
-          //             dd.event_time,
-          //             dd.page_name,
-          //             udd.last_page,
-          //             udd.session_start_time,
-          //             coalesce(udd.new_page_start_time,$3::timestamp) as new_page_start_time,
-          //             coalesce(udd.last_page,'a') != dd.page_name AS is_page_switch,
-          //             udd.session_page_pattern,
-          //             udd.is_flushed,
-          //             coalesce(udd.session_start_time,now() - interval '1 day') - dd.event_time::timestamp > INTERVAL '5 minutes' AS new_session
-          //           FROM
-          //             (
-          //               VALUES
-          //                 (
-          //                   $2,
-          //                   $3,
-          //                   $4
-          //                 )
-          //             ) AS dd( day_of_the_week, event_time, page_name)
-          //             LEFT JOIN user_detailed_data udd ON (udd.user_id = $1 OR udd.current_device_id = $5)
-          //             limit 1
-          //         ),
-          //         update_pattern AS (
-          //           UPDATE
-          //             user_detailed_data
-          //           SET
-          //             session_page_pattern = CASE WHEN (select is_page_switch from input_data) is not true AND (select new_session from input_data) is not true THEN user_detailed_data.session_page_pattern ELSE (CASE
-          //               WHEN (
-          //                 SELECT
-          //                   new_session
-          //                 FROM
-          //                   input_data
-          //               ) IS TRUE THEN (
-          //                 SELECT
-          //                   id ::varchar
-          //                 FROM
-          //                   page_data pd
-          //                 WHERE
-          //                   pd.page_name = $4
-          //               )
-          //               ELSE CONCAT(
-          //                 user_detailed_data.session_page_pattern,
-          //                 '0',
-          //                 (
-          //                   SELECT
-          //                     id ::varchar
-          //                   FROM
-          //                     page_data pd
-          //                   WHERE
-          //                     pd.page_name = $4
-          //                 )
-          //               )
-          //             END) END,
-          //             last_page=$4,
-          //             session_start_time = CASE
-          //               WHEN (
-          //                 SELECT
-          //                   new_session
-          //                 FROM
-          //                   input_data
-          //               ) IS TRUE THEN $3::timestamp
-          //               ELSE user_detailed_data.new_page_start_time
-          //             END,
-          //             last_active_time=$3::timestamp,
-          //             new_page_start_time = CASE
-          //               WHEN (
-          //                 SELECT
-          //                   is_page_switch
-          //                 FROM
-          //                   input_data
-          //               ) is true THEN $3::timestamp
-          //               ELSE user_detailed_data.new_page_start_time
-          //             END
-          //           WHERE
-          //             (user_detailed_data.user_id = $1 OR user_detailed_data.current_device_id = $5)
-          //         ),
-          //        newins as (INSERT INTO
-          //         page_pattern_data(pattern, freq, "lastUpdatedAt")
-          //       SELECT
-          //         (
-          //           SELECT
-          //             session_page_pattern
-          //           FROM
-          //             input_data
-          //         ),
-          //         1,
-          //         $3::timestamp
-          //       FROM
-          //         input_data
-          //       WHERE
-          //         new_session IS TRUE
-          //         and is_flushed is not true ON CONFLICT (pattern)
-          //       DO
-          //       UPDATE
-          //       SET
-          //         freq = page_pattern_data.freq + 1,
-          //         "lastUpdatedAt" = $3::timestamp)
-          //                   SELECT update_page_stats(
-          //       $4 ::varchar,
-          //       $3 ::timestamp,
-          //       (
-          //         EXTRACT(
-          //           EPOCH
-          //           FROM
-          //             ($3::timestamp - idd.new_page_start_time)
-          //         ) * 1000
-          //       ) ::bigint,
-          //       FALSE,
-          //       FALSE
-          //     )
-          //           FROM
-          //             input_data idd
-          //           WHERE
-          //             is_page_switch
-          //             and ($3::timestamp - idd.new_page_start_time) > interval '0 milliseconds'
-          //         ;
-          //           `,
-          //               [
-          //                 eventData.user_id,
-          //                 new Date().getDay(),
-          //                 eventData.eventTIme,
-          //                 eventData.currentPage,
-          //                 eventData.device_id,
-          //               ],
-          //             );
         }
 
         await this.redisClient.zrem(this.appName, lastItem);
