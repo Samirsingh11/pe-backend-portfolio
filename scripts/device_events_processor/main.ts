@@ -892,7 +892,7 @@ class App {
             );
           }
 
-          if (lastPage != eventData.currentPage) {
+          if (lastPage != eventData.currentPage || eventData.end_session) {
             if (eventData.engagement_type) {
               let lastPage = (
                 await this.redisClient.zrevrange(
@@ -905,6 +905,10 @@ class App {
               lastPage ??= 'NULL';
 
               eventData.currentPage = lastPage;
+
+              if (eventData.end_session) {
+                eventData.engagement_type = null;
+              }
             }
             if (eventData.device_id || eventData.user_id) {
               await this.dataSource.query(
@@ -987,13 +991,14 @@ from
                 ],
               );
 
-              await this.redisClient.zadd(
-                user_page_data_key,
-                ...[
-                  new Date(eventData.eventTIme).getTime(),
-                  eventData.currentPage,
-                ],
-              );
+              if (eventData.currentPage && eventData.currentPage != 'NULL')
+                await this.redisClient.zadd(
+                  user_page_data_key,
+                  ...[
+                    new Date(eventData.eventTIme).getTime(),
+                    eventData.currentPage,
+                  ],
+                );
 
               // you data upto 1.5 hours
               await this.redisClient.expire(user_page_data_key, 1.5 * 60 * 60);
