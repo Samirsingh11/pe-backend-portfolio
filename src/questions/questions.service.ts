@@ -2393,14 +2393,14 @@ where
         FROM filtered_questions
         WHERE is_general = 1
         ORDER BY RANDOM()
-        LIMIT CEIL(($1::float * 0.9))
+        LIMIT CEIL(($1::float * 0.6))
       ),
       non_general_questions AS (
         SELECT *
         FROM filtered_questions
         WHERE is_general = 0
         ORDER BY RANDOM()
-        LIMIT FLOOR(($1::float * 0.1))
+        LIMIT FLOOR(($1::float * 0.4))
       )
       SELECT * FROM (
         SELECT * FROM general_questions
