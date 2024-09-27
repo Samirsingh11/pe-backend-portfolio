@@ -620,12 +620,14 @@ class App {
 
         if (eventData && eventData.eventTIme && !skipEvent) {
           // push self event after 5 min mark session close
-          await this.pushEvent<eventDataListenerNameEnum.device_local_events>(
-            `terminate_session_events_${eventData.device_id}`,
-            { ...eventData, end_session: true },
-            eventDataListenerNameEnum.device_local_events,
-            new Date(eventData.eventTIme).getTime() + 5 * 60 * 1000,
-          );
+          if (!eventData.end_session) {
+            await this.pushEvent<eventDataListenerNameEnum.device_local_events>(
+              `terminate_session_events_${eventData.device_id}`,
+              { ...eventData, end_session: true },
+              eventDataListenerNameEnum.device_local_events,
+              new Date(eventData.eventTIme).getTime() + 5 * 60 * 1000,
+            );
+          }
 
           // per user sorted set page start date desc
           const user_page_data_key = `user_page_events_${eventData.device_id}`;
