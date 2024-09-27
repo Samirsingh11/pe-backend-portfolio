@@ -906,6 +906,10 @@ class App {
             }
             if (eventData.device_id || eventData.user_id) {
               await this.dataSource.query(
+                `UPDATE user_detailed_data set user_id=null where user_id=$1 and (user_detailed_data.current_device_id!=$2 OR user_detailed_data.current_device_id is null)`,
+                [eventData.user_id, eventData.device_id],
+              );
+              await this.dataSource.query(
                 `
               with data as (
    
@@ -920,7 +924,7 @@ class App {
         session_seq
       )
     VALUES
-      ($5, $8, now(), 0, $2, $2, 0) ON CONFLICT (current_device_id)
+      ($5, $8, now(), 0, $2, $2, 1) ON CONFLICT (current_device_id)
     DO
     UPDATE
     set
