@@ -64,6 +64,7 @@ import { GenderEnum } from '../user/enums/user.enum';
 import { weightedRandomSelect } from '../utils/weighted_random_select.util';
 import { ActivityService } from '../activity/activity.service';
 import { redDotHeadersHandler } from '../utils/red_dot_headers_handler';
+import { globalLogger } from '../app.module';
 
 enum searchCategoriesEnum {
   from_contact = 'from contact',
@@ -3794,7 +3795,7 @@ LIMIT
           must: [
             {
               term: {
-                id: other_user_id,
+                id: other_user_id ?? user_id,
               },
             },
             {
@@ -3850,7 +3851,7 @@ LIMIT
             ],
             must: [
               {
-                term: {
+                terms: {
                   id: theirFriends,
                 },
               },
@@ -3873,7 +3874,7 @@ LIMIT
         const friendOfMyFriends = await this.elasticsearchService.search({
           index: ElasticSearchEnumValues.relations_idx,
           _source: ['id'],
-          size: result_ids.length - feed_per_call,
+          size: feed_per_call - result_ids.length,
           query: {
             bool: {
               must_not: {
@@ -3883,7 +3884,7 @@ LIMIT
               },
               must: [
                 {
-                  term: {
+                  terms: {
                     id: theirFriends,
                   },
                 },
@@ -3944,6 +3945,15 @@ LIMIT
     // contact mutuals on app jo mere dost ni
     // contact mutuals not on app drips count se
 
+    const must = [];
+    if (other_user_id) {
+      must.push({
+        term: {
+          from_user: other_user_id,
+        },
+      });
+    }
+
     // contact mutuals on app jo mere dost ni
     const contactOnAppNotMyFriends = await this.elasticsearchService.search({
       index: ElasticSearchEnumValues.ci_idx,
@@ -3969,11 +3979,7 @@ LIMIT
                 from_user: user_id,
               },
             },
-            {
-              term: {
-                from_user: other_user_id,
-              },
-            },
+            ...must,
             {
               exists: {
                 field: 'on_app_id',
@@ -4016,11 +4022,7 @@ LIMIT
                       from_user: user_id,
                     },
                   },
-                  {
-                    term: {
-                      from_user: other_user_id,
-                    },
-                  },
+                  ...must,
                 ],
               },
             },
@@ -4051,11 +4053,12 @@ LIMIT
     exclude_number_list: number[],
     feed_per_call: number,
   ) {
-    const distinct_user_ids = [];
-    const distinct_number_ids = [];
-    const myData = (
-      await this.userRepo.query(
-        `
+    try {
+      const distinct_user_ids = [];
+      const distinct_number_ids = [];
+      const myData = (
+        await this.userRepo.query(
+          `
       select
         pol.institution_id as insti_id,
         pol.grade_status
@@ -4065,48 +4068,57 @@ LIMIT
       where
         um.id = $1
       `,
-        [user_id],
-      )
-    )[0];
+          [user_id],
+        )
+      )[0];
 
-    const allRelations: any = await this.getAllRelations(user_id);
-    // friends mutuals, contact mutuals event invite
-    const [allFriends, allContact] = await Promise.all([
-      this.profileSuggestionPart1(
-        user_id,
-        other_user_id,
-        exclude_user_list,
-        feed_per_call,
-        allRelations,
-        myData,
-      ),
-      this.profileSuggestionsPart2(
-        user_id,
-        other_user_id,
-        exclude_user_list,
-        exclude_number_list,
-        feed_per_call,
-        allRelations,
-        myData,
-      ),
-    ]);
-    const setUsers = new Set();
+      const allRelations: any = await this.getAllRelations(user_id);
+      // friends mutuals, contact mutuals event invite
+      const [allFriends, allContact] = await Promise.all([
+        this.profileSuggestionPart1(
+          user_id,
+          other_user_id,
+          exclude_user_list,
+          feed_per_call,
+          allRelations,
+          myData,
+        ),
+        this.profileSuggestionsPart2(
+          user_id,
+          other_user_id,
+          exclude_user_list,
+          exclude_number_list,
+          feed_per_call,
+          allRelations,
+          myData,
+        ),
+      ]);
+      const setUsers = new Set();
 
-    let totalRequired = 0;
+      let totalRequired = 0;
 
-    [...allFriends, ...allContact.result_user_ids].map((r) => {
-      if (totalRequired != 0) {
-        setUsers.add(r);
-        ++totalRequired;
-      }
-    });
+      [...allFriends, ...allContact.result_user_ids].map((r) => {
+        if (totalRequired != 0) {
+          setUsers.add(r);
+          ++totalRequired;
+        }
+      });
 
-    distinct_number_ids.push(
-      ...allContact.result_number_ids.slice(0, feed_per_call - totalRequired),
-    );
+      distinct_number_ids.push(
+        ...allContact.result_number_ids.slice(0, feed_per_call - totalRequired),
+      );
 
-    // @ts-ignore
-    return { user_ids: [...setUsers], distinct_number_ids };
+      // @ts-ignore
+      return { user_ids: [...setUsers], distinct_number_ids };
+    } catch (e) {
+      globalLogger.error(
+        `PROFILE SUGGESTION ERROR: ${other_user_id} ${user_id} ${e} ${JSON.stringify(
+          e,
+        )}`,
+      );
+
+      return { user_ids: [], distinct_number_ids: [] };
+    }
   }
 
   async numberSearch(user_id: number, numbers: string[]) {
