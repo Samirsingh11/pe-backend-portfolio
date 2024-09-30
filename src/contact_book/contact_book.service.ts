@@ -1774,7 +1774,7 @@ FROM updt;
 
     const allRelations = await this.searchService.getDirectRelations(
       user_id,
-      [RelationsStatusEnum.approved, RelationsStatusEnum.sent],
+      [RelationsStatusEnum.approved],
       prev_ids,
       'desc',
       350,
