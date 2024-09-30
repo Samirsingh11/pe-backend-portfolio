@@ -25,13 +25,13 @@ export const defaultConstants = {
   mixPannelToken: '',
   MilisInboxLoadTime: 500,
   inviteImgBaseUrl: 'http://portfolio.example.invalid/',
-  showCanDonate: true,
+  showCanDonate: false,
   lateInitFirstNameChangeCount: 2,
   lateInitLastNameChangeCount: 2,
   lateInitGenderChangeCount: 2,
   lateInitGradeChangeCount: 5,
   lateInitInstiChangeCount: 2,
-  showDeleteAccButtomSheetModal: true,
+  showDeleteAccButtomSheetModal: false,
   shareQuestionPrompt: `I can't stop stalking their Instagram`,
   imgLoadTimeMilis: 1000,
   // showPremiumPopUpOnPayButton: false,
@@ -50,7 +50,15 @@ export class AppController {
 
   @SkipAuth()
   @Get('configs')
-  async constants() {
+  async constants(@Body() body, @Request() req) {
+    try {
+      const token = req.get('authorization')?.replace('Bearer', '').trim();
+      let user_id;
+      const tokenInfo = CustomJwtStrategyVerifier(token);
+      user_id = tokenInfo?.user_id;
+      await redDotHeadersHandler(user_id, this.searchService, req);
+    } catch (e) {}
+
     return { ...defaultConstants };
   }
 

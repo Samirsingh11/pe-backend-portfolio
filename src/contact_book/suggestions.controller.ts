@@ -3,6 +3,8 @@ import { ContactBookService } from './contact_book.service';
 import { jwtResponseInterface } from '../auth/interfaces/jwt_response_interface';
 import { JwtProcessed } from '../auth/decorators/jwt_response_decorator/jwt_response_decorator';
 import {
+  AddFriendDto,
+  FriendsSuggestionsListDto,
   GetInviteDto,
   InviteUserDto,
   ProductSuggestions,
@@ -18,6 +20,7 @@ export class suggestionsController {
   suggestions(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Request() req,
+    @Body() addFriendDto: AddFriendDto,
   ) {
     return this.contactBookService.inAppSuggestions(
       jwtDecoded.user_id,
@@ -27,6 +30,7 @@ export class suggestionsController {
       undefined,
       undefined,
       true,
+      addFriendDto.from_yap_screen,
     );
   }
 
@@ -94,6 +98,17 @@ export class suggestionsController {
       productSuggestions.pagination_key,
       productSuggestions.type,
       productSuggestions.query,
+    );
+  }
+
+  @Post('friends')
+  async friendsList(
+    @JwtProcessed() jwtDecoded: jwtResponseInterface,
+    @Body() friendsSuggestionsListDto: FriendsSuggestionsListDto,
+  ) {
+    return this.contactBookService.friendsList(
+      jwtDecoded.user_id,
+      friendsSuggestionsListDto,
     );
   }
 }

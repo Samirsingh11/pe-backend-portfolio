@@ -2688,6 +2688,70 @@ LIMIT
     return freqData;
   }
 
+  async subtitleFillterHelper(user_id: number, other_user_ids: number[]) {
+    const [mutuals, userDetails] = await Promise.all([
+      this.calculateMutuals(user_id, other_user_ids),
+      this.userService.findBulkOtherUsers([user_id, ...other_user_ids]),
+    ]);
+
+    const result: {
+      [key: string]: {
+        mutuals?: string;
+        gradeText: string;
+        instiText: string;
+      };
+    } = {};
+
+    const self_insti = userDetails[user_id];
+    if (!self_insti) {
+      throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
+
+    other_user_ids.map((r) => {
+      let userInsti = userDetails[r].curr_pol?.institution?.id;
+      let userInstiname = userDetails[r].curr_pol?.institution?.name;
+      let sameInsti = self_insti.curr_pol?.institution.id == userInsti;
+      let userGrade = userDetails[r].curr_pol?.grade_status;
+      result[r] = {
+        mutuals: mutuals[r],
+        gradeText: sameInsti ? userGrade : null,
+        instiText: sameInsti ? null : userInstiname,
+      };
+    });
+
+    const sortedKeys = Object.keys(result).sort((a, b) => {
+      if (
+        result[b].mutuals != null &&
+        result[a].mutuals != null &&
+        result[b].mutuals !== result[a].mutuals
+      ) {
+        return +result[b].mutuals - +result[a].mutuals;
+      }
+      if (result[a].gradeText !== result[b].gradeText) {
+        if (result[a].gradeText === null) return 1;
+        if (result[b].gradeText === null) return -1;
+        return result[a].gradeText.localeCompare(result[b].gradeText);
+      }
+      if (result[a].instiText !== result[b].instiText) {
+        if (result[a].instiText === null) return 1;
+        if (result[b].instiText === null) return -1;
+        return result[a].instiText.localeCompare(result[b].instiText);
+      }
+      return 0;
+    });
+
+    Object.keys(result).map((r) => {
+      if (result[+r].mutuals != null) {
+        // @ts-ignore
+        result[+r].mutuals = `${+result[+r].mutuals} mutual ${
+          +result[+r].mutuals > 1 ? 'friends' : 'friend'
+        }`;
+      }
+    });
+
+    return { result, sortedKeys, userDetails };
+  }
+
   async categoriesSearch(
     from_user_id: number,
     other_user_ids: { id: number; insti_id: number }[],
@@ -4544,9 +4608,9 @@ LIMIT
                   genderBoost=0;
                 }
 
-                double customScore = difference * boost * Math.pow(10, power) * (isLowPotentialUser ? ${
+                double customScore = Math.max(0,difference * boost * Math.pow(10, power) * (isLowPotentialUser ? ${
                   randomLowPotentialUserProbability ? `Math.random() * ` : ``
-                } Math.pow(maxDecay, lowPotentialUsersPower) : 1);
+                } Math.pow(maxDecay, lowPotentialUsersPower) : 1));
 
                 return customScore + genderBoost;
                         `,

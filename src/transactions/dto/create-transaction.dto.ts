@@ -16,6 +16,10 @@ export class CreateTransactionDto {
   @IsNumber()
   @IsOptional()
   question_id: number;
+
+  @IsNumber()
+  @IsOptional()
+  activity_id: number;
 }
 
 export class VerifyPaymentDto {

@@ -251,4 +251,25 @@ export class User {
     transformer: new NullNumberOrmHandler(),
   })
   invite_hint_revealed_count: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  pending_yaps_count: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  pending_friend_requests: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  not_revealed_inboxes: number;
 }

@@ -205,6 +205,7 @@ export class CacheHelperService implements OnModuleInit {
   public credsQuadEncTime = 'creds_quad_enc_time_';
   public numberIdToUserId = 'number_id_to_user_id_';
   public userIdToNumberId = 'user_id_to_number_id_';
+  public friendsListPaginationKey = 'friends_page_pagination_key_';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {

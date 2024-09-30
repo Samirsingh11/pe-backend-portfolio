@@ -27,6 +27,13 @@ export const notificationDataHandler = {
     return { title, body };
   },
 
+  newYapsUnlocked: () => {
+    const title = `new set of polls unlocked`;
+    const body = 'get in there, now';
+
+    return { title, body };
+  },
+
   someoneJoined: (first_name: string, insti_str: string) => {
     const title = `${first_name} has joined yap`;
     const body = `welcome them with some love! 🥳`;

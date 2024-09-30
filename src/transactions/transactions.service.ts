@@ -103,6 +103,9 @@ export class TransactionsService {
       createTransactionDto;
 
     let transactionId;
+    if (createTransactionDto.activity_id) {
+      return;
+    }
 
     const result: {
       id?: number;
@@ -1060,6 +1063,7 @@ export class TransactionsService {
           upr.expiry_time
         from
           transaction tt
+          
           inner join transaction_plan_products_feature tppf on tppf."transactionPlanId" = tt.transaction_plan_id
           inner join feature ff on ff.id = tppf."featureId"
           inner join user_product_relation upr on upr.user_id = $2

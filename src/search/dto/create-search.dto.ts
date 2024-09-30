@@ -4,10 +4,12 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsBoolean,
 } from 'class-validator';
 import { IsNull } from 'typeorm';
 import { GradeStatusEnum } from '../../phase_of_life/enums/grade_status.enum';
 import { InstitutionTypeEnum } from '../../institution/enums/institution_type.enum';
+import { isBooleanObject } from 'util/types';
 
 export class CreateSearchDto {
   @IsNumber()
@@ -41,4 +43,8 @@ export class SearchInstitutionDto {
 
 export class NumberSearchDto {
   numbers: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  from_send_yap_screen: boolean;
 }

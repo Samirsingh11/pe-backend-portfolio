@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import {
   CreateContactsInfoDto,
+  FriendsSuggestionsListDto,
   IndividualContactDto,
   ProfileSuggestionsDto,
   SuggestionsPaginationDto,
@@ -89,6 +90,8 @@ export class ContactBookService {
     jwtDecoded: jwtResponseInterface,
     createContactsInfoDto: CreateContactsInfoDto,
   ) {
+    // const fs = require('fs');
+    // fs.appendFileSync('contact_Data', JSON.stringify(createContactsInfoDto));
     await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.contacts_save_event>(
       `${Math.random()}_${jwtDecoded.user_id}`,
       { contacts: createContactsInfoDto, for_user_id: jwtDecoded.user_id },
@@ -566,6 +569,7 @@ with
     type: 'user' | 'number',
     page_type: number,
     defaultStatus = null,
+    from_send_yap_screen = false,
   ) {
     if (data.length) {
       switch (type) {
@@ -592,6 +596,10 @@ with
             result[title]['page_type'] = page_type;
             result[title]['results'] =
               await this.inAppSuggestionsUserObjHandler(data, 'number');
+            if (from_send_yap_screen) {
+              result[title]['main_title_subtitle'] =
+                'they will receive yap once they are on app';
+            }
           }
           break;
       }
@@ -608,6 +616,7 @@ with
     resultsLength = 15,
     doGradeSorting = true,
     fromSuggestion = false,
+    from_yap_screen = false,
   ) {
     if (req) {
       await redDotHeadersHandler(user_id, this.searchService, req);
@@ -622,13 +631,16 @@ with
         pagination_result: number;
         page_type: 0 | 1 | 2 | 3 | 4;
         type?: 'invite';
+        main_title_subtitle?: string;
         results: UserTile[];
       };
     } = {};
 
     let [pending_friends, fof, from_school, from_contact, ci] =
       await Promise.all([
-        this.searchService.getTopPendingFriends(user_id, [], resultsLength),
+        !from_yap_screen
+          ? this.searchService.getTopPendingFriends(user_id, [], resultsLength)
+          : [],
 
         this.searchService.getFriendsOfFriendsUser(
           user_id,
@@ -719,10 +731,14 @@ with
     if (!remove_ci) {
       await this.inAppSuggestionsDataHandler(
         result,
-        inAppSuggestionsTitle[4][inAppSuggestionsTitle[4].length - 1],
+        from_yap_screen
+          ? 'contacts'
+          : inAppSuggestionsTitle[4][inAppSuggestionsTitle[4].length - 1],
         ci,
         'number',
         4,
+        undefined,
+        from_yap_screen,
       );
     }
 
@@ -1085,7 +1101,7 @@ with
     });
 
     if (new_ids.length) {
-      await this.cacheHelperService.Lpush(key, new_ids, 20, true);
+      await this.cacheHelperService.Lpush(key, new_ids, 120, true);
     }
 
     if (fromSuggestion) {
@@ -1728,5 +1744,90 @@ FROM updt;
     });
 
     return result;
+  }
+
+  async friendsList(
+    self_user_id: number,
+    friendsSuggestionsListDto: FriendsSuggestionsListDto,
+  ) {
+    const friendsListTotalLength = 2;
+    const { pagination_key, user_id } = friendsSuggestionsListDto;
+
+    const key =
+      this.cacheHelperService.friendsListPaginationKey + self_user_id + user_id;
+
+    const prevIds = await this.cacheHelperService.Lrange(key, 0, -1);
+
+    const { feed_per_call, prev_ids } = paginationHandler(
+      prevIds,
+      pagination_key,
+      friendsListTotalLength,
+    );
+
+    const finalResult: {
+      total_result: number;
+      results: UserTile[];
+    } = {
+      results: [],
+      total_result: friendsListTotalLength,
+    };
+
+    const allRelations = await this.searchService.getDirectRelations(
+      user_id,
+      [RelationsStatusEnum.approved, RelationsStatusEnum.sent],
+      prev_ids,
+      'desc',
+      350,
+    );
+
+    const { result, sortedKeys, userDetails } =
+      await this.searchService.subtitleFillterHelper(
+        self_user_id,
+        allRelations,
+      );
+
+    // my relation with them
+    const myRelation =
+      self_user_id != user_id
+        ? await this.searchService.getRelationStatus(
+            self_user_id,
+            Object.keys(result).map((r) => +r),
+          )
+        : {};
+
+    sortedKeys.splice(0, friendsListTotalLength).map((r) => {
+      if (userDetails[+r]?.id) {
+        const details = userDetails[+r];
+        finalResult.results.push({
+          id: details.id,
+          gradient_num: details.gradient_num,
+          is_crossable: false,
+          subtitle:
+            result[+r].mutuals ?? result[+r].gradeText ?? result[+r].instiText,
+          first_name: details.first_name,
+          initials: initialsGenerator(details.first_name, details.last_name),
+          last_name: details.last_name,
+          profile_pic: details.profile_pic,
+          status:
+            self_user_id == user_id
+              ? RelationsStatusEnum.approved
+              : myRelation[+r],
+          title: nameFormatter(details.first_name, details.last_name),
+        });
+      }
+    });
+
+    let newListids = [];
+    finalResult.results.map((r) => {
+      newListids.push(r.id);
+    });
+
+    if (!pagination_key) await this.cacheHelperService.keyDelete(key);
+
+    if (newListids.length) {
+      await this.cacheHelperService.Lpush(key, newListids, 600, true);
+    }
+
+    return finalResult;
   }
 }

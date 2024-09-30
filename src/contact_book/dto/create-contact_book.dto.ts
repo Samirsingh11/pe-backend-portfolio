@@ -47,6 +47,10 @@ export class SuggestionsPaginationDto {
 
   @IsNumber()
   pagination_key: number;
+
+  @IsOptional()
+  @IsBoolean()
+  from_send_yap_screen: boolean;
 }
 
 export class ProfileSuggestionsDto {
@@ -81,4 +85,24 @@ export class ProductSuggestions {
 
   @IsEnum(MainFeaturesEnum)
   type: MainFeaturesEnum;
+}
+
+export class FriendsSuggestionsListDto {
+  @IsOptional()
+  @IsNumber()
+  user_id: number;
+
+  @IsOptional()
+  @IsNumber()
+  pagination_key: number;
+
+  @IsOptional()
+  @IsString()
+  query: string;
+}
+
+export class AddFriendDto {
+  @IsOptional()
+  @IsBoolean()
+  from_yap_screen: boolean;
 }

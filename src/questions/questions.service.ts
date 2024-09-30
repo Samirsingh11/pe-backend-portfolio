@@ -411,18 +411,28 @@ export class QuestionsService {
       coins = (12 - members) * 2;
 
       if (members == 0) {
-        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.new_yaps>(
-          `new_polls_after_hr_${user_id}`,
-          { for_user_id: user_id },
-          eventDataListenerNameEnum.new_yaps,
-          new Date().getTime() + 1.5 * 60 * 60 * 1000,
-        );
-        // nextPollIn = (
-        //   await qq.query(
-        //     `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
-        //     [user_id],
-        //   )
-        // )[0]?.next_polls_in;
+        // const newYapsUnlocked = notificationDataHandler.newYapsUnlocked();
+        // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+        //   `new_polls_after_hr_${user_id}`,
+        //   {
+        //     body: newYapsUnlocked.body,
+        //     bypass_last_notification_send_duration: true,
+        //     notification_data: JSON.stringify({}),
+        //     notification_type: 'new_yaps_unlocked',
+        //     retries: 10,
+        //     sendDuringGoldenTime: false,
+        //     title: newYapsUnlocked.title,
+        //     user_id,
+        //   },
+        //   eventDataListenerNameEnum.notification_event,
+        //   new Date().getTime() + 1.5 * 60 * 60 * 1000,
+        // );
+        nextPollIn = (
+          await qq.query(
+            `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
+            [user_id],
+          )
+        )[0]?.next_polls_in;
         await this.userService.updatePersonalData(
           [user_id],
           [
@@ -1964,7 +1974,6 @@ where
         next_poll: new Date(last_poll_time).getTime(),
       };
     }
-
     await this.checkActivityKeyExists(jwtDecoded.user_id);
 
     const unAttemptedIds = await this.getUnattemptedIds(jwtDecoded.user_id);
@@ -2380,7 +2389,6 @@ where
           question qq
           LEFT JOIN question_category qc ON qc.id = qq.question_category_id
         inner JOIN question_sub_category qsc ON qsc.id = qq.question_subcategory_id
-
         ${orderByString}
       ),
       filtered_questions AS (
@@ -2840,6 +2848,65 @@ where
     }
 
     return to_return;
+  }
+
+  async sendYapAdmin() {
+    const dict = {
+      20000001: 49,
+      20000002: 8,
+      20000005: 9,
+      20000006: 4,
+    };
+
+    const dripId = 12011;
+
+    const keys = [];
+
+    Object.keys(dict).map((r) => {
+      keys.push(r);
+    });
+
+    for (let i = 0; i < keys.length; i++) {
+      const instiId = +keys[i];
+      const fromUserId = dict[instiId];
+      const result = await this.questionsRepo.query(
+        `
+          select
+           DISTINCT um.id
+          from
+            user_master um
+            inner join phase_of_life pol on pol.id = um.curr_pol_id
+            and pol.institution_id = $1
+            
+						left join activities_options ao on ao.user_id=um.id  and ao.selected
+            left join activity aa on aa.id=ao.activity_id and aa.question_id=$3
+            left join user_master attempt_um on attempt_um.id=aa.attempter_user_id
+            left join phone_number pnr on pnr.id=attempt_um.phone_number_id and NOT pnr.number::text ~ '^1'
+                
+            where um.id!=$2 and aa.id is  null
+        `,
+        [instiId, fromUserId, dripId],
+      );
+
+      let promises = [];
+      console.log(result.length);
+      for (let j = 0; j < result.length; j++) {
+        const ele = result[j].id;
+        promises.push(
+          this.sendYapDirectly(fromUserId, ele, dripId, undefined, undefined),
+        );
+
+        if (j != 0 && j % 2 == 0) {
+          await Promise.all(promises);
+          promises = [];
+          console.log(`resolved promises: ${j}`);
+        }
+        const fs = require('fs');
+        fs.appendFileSync('notifs_id', JSON.stringify(ele));
+      }
+
+      await Promise.all(promises);
+    }
   }
 
   async sendYapDirectly(

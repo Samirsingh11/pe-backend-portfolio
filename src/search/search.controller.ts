@@ -31,6 +31,7 @@ export class SearchController {
   async searchUser(
     @JwtProcessed() jwtDecoded: jwtResponseInterface,
     @Body('query') query: string,
+    @Body('from_send_yap_screen') from_send_yap_screen: boolean,
     @Request() req,
   ) {
     return this.searchService.userSearch(
