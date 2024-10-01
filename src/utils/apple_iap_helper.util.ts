@@ -64,7 +64,7 @@ const keyId = '';
 const bundleId = 'portfolio.example.invalid';
 const filePath = './SubscriptionKey_.p8';
 const encodedKey = fs.readFileSync(filePath, 'utf8');
-const environment = Environment.SANDBOX;
+const environment = Environment.PRODUCTION;
 const appAppleId = undefined;
 const enableOnlineChecks = true;
 
