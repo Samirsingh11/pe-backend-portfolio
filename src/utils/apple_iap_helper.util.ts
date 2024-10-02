@@ -65,7 +65,7 @@ const bundleId = 'portfolio.example.invalid';
 const filePath = './SubscriptionKey_.p8';
 const encodedKey = fs.readFileSync(filePath, 'utf8');
 const environment = Environment.PRODUCTION;
-const appAppleId = undefined;
+const appAppleId = 0;
 const enableOnlineChecks = true;
 
 const appleClient = new AppStoreServerAPIClient(

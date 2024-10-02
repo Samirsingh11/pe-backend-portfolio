@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsNumber, IsOptional } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsOptional, IsBoolean } from 'class-validator';
 
 export class CreateTransactionDto {
   @IsNumber()
@@ -20,6 +20,10 @@ export class CreateTransactionDto {
   @IsNumber()
   @IsOptional()
   activity_id: number;
+
+  @IsBoolean()
+  @IsOptional()
+  selected_contact: boolean;
 }
 
 export class VerifyPaymentDto {

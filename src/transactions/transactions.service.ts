@@ -99,12 +99,44 @@ export class TransactionsService {
     req_time?: string,
     deviceId?: string,
   ) {
-    const { amount, transaction_plan_id, question_id, target_user_id } =
-      createTransactionDto;
+    let {
+      amount,
+      transaction_plan_id,
+      question_id,
+      target_user_id,
+      activity_id,
+      selected_contact,
+    } = createTransactionDto;
 
     let transactionId;
-    if (createTransactionDto.activity_id) {
-      return;
+    // if (createTransactionDto.activity_id) {
+    //   return;
+    // }
+
+    if (
+      selected_contact &&
+      [10, 11, 9, 8, 12].includes(target_user_id.toString().length)
+    ) {
+      const respp = (
+        await this.transactionRepo.query(
+          `
+      select
+        cb.id,pnr.id as pnr_id
+      from
+        contact_book cb
+        inner join phone_number pnr on pnr.number = $2
+      where
+        cb.phone_number_id = pnr.id
+        and cb.user_id = $1
+        `,
+          [user_id, target_user_id],
+        )
+      )[0];
+
+      target_user_id = respp?.pnr_id;
+      if (!target_user_id) {
+        return;
+      }
     }
 
     const result: {
@@ -182,6 +214,9 @@ export class TransactionsService {
             question_id,
             true,
             qq,
+            undefined,
+            activity_id,
+            selected_contact,
           );
 
         await this.cacheHelperService

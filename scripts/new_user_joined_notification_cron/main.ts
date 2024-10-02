@@ -734,20 +734,22 @@ class App {
           first_name: string;
         }[] = await this.dataSource.query(
           `
-                select
-                  um.id,um.first_name
-                from
-                  user_master um
-                where
-                  (
-                    um.creation_datetime < $1
-                    OR um.joining_notificaton_sent_on is null
-                  )
-                  and um.has_not_seen_onboarding_screen is not true
-
-                  limit 3;
+             select
+            um.id,
+            um.first_name
+          from
+            user_master um
+            inner join phase_of_life pol on pol.id=um.curr_pol_id and pol.institution_id=$2
+          where
+            (
+              um.creation_datetime < $1
+              OR um.joining_notificaton_sent_on is null
+            )
+            and um.has_not_seen_onboarding_screen is not true
+          limit
+            3;
             `,
-          [lastFetchTime],
+          [lastFetchTime, currInstiId],
         );
 
         const idPresent = {};
@@ -759,6 +761,12 @@ class App {
         const singleDrip = newUsers.length >= threshold ? false : true;
 
         const allInstiUser = await this.getAllInstitutionUserIds(currInstiId);
+
+        console.log(
+          { newUsers },
+          { allInstiUser },
+          { insti_user_length: allInstiUser.length },
+        );
 
         for (let j = 0; j < allInstiUser.length; j++) {
           // personalized notification
@@ -782,7 +790,9 @@ class App {
                         body: singleNotif.body,
                         title: singleNotif.title,
                         bypass_last_notification_send_duration: false,
-                        notification_data: JSON.stringify({}),
+                        notification_data: JSON.stringify({
+                          s_p: 'homeScreen11',
+                        }),
                         notification_type: 'insti_joined',
                         retries: 10,
                         sendDuringGoldenTime: null,
@@ -891,7 +901,9 @@ class App {
                   body: notif.body,
                   title: notif.title,
                   bypass_last_notification_send_duration: false,
-                  notification_data: JSON.stringify({}),
+                  notification_data: JSON.stringify({
+                    s_p: 'homeScreen11',
+                  }),
                   notification_type: 'insti_joined',
                   retries: 10,
                   sendDuringGoldenTime: null,
@@ -989,6 +1001,7 @@ class App {
   async getAllInstitutionUserIds(institution_id: number) {
     const esResponse = await this.esClient.search({
       index: ElasticSearchEnumValues.user_idx,
+      size: 1000,
       _source: ['id', 'user_name'],
       query: {
         term: {

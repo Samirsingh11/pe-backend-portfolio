@@ -26,6 +26,7 @@ export enum eventDataListenerNameEnum {
   contacts_save_event = 'contacts_save_event',
   device_local_events = 'device_local_events',
   new_yaps = 'new_yaps',
+  gift_processor = 'gift_processor',
 }
 
 export enum UserLifeCycleEvents {
@@ -41,6 +42,18 @@ export interface NewUserEventData {
   from_gender: number;
   institution_id: number;
   event_type: UserLifeCycleEvents;
+}
+
+interface giftProcessorInterface {
+  products: {
+    [feature_id: string]: {
+      expiry: string;
+      count: number;
+    };
+  };
+  user_id: number;
+  notif_title: string;
+  notig_subtitle: string;
 }
 
 export interface NotificationEventData {
@@ -143,6 +156,8 @@ type EventDataMapping = {
     ? deviceEventsInterface
     : K extends eventDataListenerNameEnum.contacts_save_event
     ? CreateContactsInterface
+    : K extends eventDataListenerNameEnum.gift_processor
+    ? giftProcessorInterface
     : never;
 };
 
@@ -206,6 +221,7 @@ export class CacheHelperService implements OnModuleInit {
   public numberIdToUserId = 'number_id_to_user_id_';
   public userIdToNumberId = 'user_id_to_number_id_';
   public friendsListPaginationKey = 'friends_page_pagination_key_';
+  public sendYapDirectlyData = 'send_yap_directly_data';
 
   async redisAdd(key: string, value: string, seconds_ttl?: number) {
     if (seconds_ttl) {
@@ -545,5 +561,20 @@ export class CacheHelperService implements OnModuleInit {
 
   async zdelByScore(key: string, deleteBeforeScore: number) {
     await this.cacheManager.zremrangebyscore(key, 0, deleteBeforeScore);
+  }
+
+  async getUserCurrScreen(device_id: number, time: Date) {
+    const user_page_data_key = `user_page_events_${device_id}`;
+    const lastPageData = await this.cacheManager.zrevrange(
+      user_page_data_key,
+      0,
+      0,
+      'WITHSCORES',
+    );
+
+    const lastPage = lastPageData?.[0];
+    const lastPageScore = +lastPageData?.[1];
+
+    return { lastPage, lastPageScore };
   }
 }

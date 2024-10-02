@@ -14,6 +14,7 @@ import {
 } from '../../utils/orm_transformers.util';
 import { location } from '../../location/entities/location.entity';
 import { Exclude } from 'class-transformer';
+import { GenderEnum } from '../enums/user.enum';
 
 @Entity('user_master')
 export class User {
@@ -272,4 +273,16 @@ export class User {
     transformer: new NullNumberOrmHandler(),
   })
   not_revealed_inboxes: number;
+
+  @Column({ nullable: true, default: null })
+  last_activity_batch_time: Date;
+
+  @Column({ nullable: true, default: null })
+  last_went_to_send_directly_yap_time: Date;
+
+  @Column({ nullable: true, default: null })
+  curr_session_activity_skip_count: number;
+
+  @Column({ nullable: true, default: null })
+  last_reactivation_notification: Date;
 }

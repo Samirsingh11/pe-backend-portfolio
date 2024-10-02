@@ -504,7 +504,9 @@ select * from old_data left join u1 on true left join u2 on true
         {
           body: notif.body,
           bypass_last_notification_send_duration: true,
-          notification_data: JSON.stringify({}),
+          notification_data: JSON.stringify({
+            s_p: 'homeScreen0',
+          }),
           notification_type: 'send_request',
           retries: 10,
           sendDuringGoldenTime: undefined,
@@ -550,7 +552,9 @@ select * from old_data left join u1 on true left join u2 on true
           {
             body: notif.body,
             bypass_last_notification_send_duration: true,
-            notification_data: JSON.stringify({}),
+            notification_data: JSON.stringify({
+              s_p: 'homeScreen0',
+            }),
             notification_type: 'accept_request',
             retries: 10,
             sendDuringGoldenTime: undefined,
@@ -752,7 +756,9 @@ select * from u2;
                   {
                     body: notif.body,
                     bypass_last_notification_send_duration: true,
-                    notification_data: JSON.stringify({}),
+                    notification_data: JSON.stringify({
+                      s_p: 'homeScreen0',
+                    }),
                     notification_type: 'accept_request',
                     retries: 10,
                     sendDuringGoldenTime: undefined,
@@ -802,6 +808,22 @@ select * from u2;
     await this.cacheHelperService.hset(
       this.cacheHelperService.user_auth_data + user_id,
       { onboarding: true },
+    );
+
+    await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.gift_processor>(
+      `onboarding_gift_${user_id}_${Math.random()}`,
+      {
+        notif_title: 'we have gifted you 1000 coins',
+        notig_subtitle: 'enojoyyy',
+        user_id: user_id,
+        products: {
+          18: {
+            count: 1000,
+            expiry: null,
+          },
+        },
+      },
+      eventDataListenerNameEnum.gift_processor,
     );
     return { waitlist: true };
   }

@@ -62,6 +62,15 @@ export const inAppSuggestionsTitle = {
   5: ['people you may know'],
 };
 
+export const sendYapUserScreenSuggestions = {
+  0: ['friends'],
+  1: ['friends of friends', 'Friends of Friends'],
+  2: ['from school', 'From School'],
+  3: ['from contact', 'From Contact'],
+  4: ['contacts'],
+  5: ['people you may know'],
+};
+
 export const inviteScreenLength = 10000;
 
 @Injectable()
@@ -505,7 +514,7 @@ with
     }
     if (type == 'user') {
       let user_objs = await this.userService.findBulkOtherUsers(
-        data.map((r) => r.user_id),
+        data.map((r) => +r.user_id),
       );
 
       data.map((r) => {
@@ -620,6 +629,15 @@ with
   ) {
     if (req) {
       await redDotHeadersHandler(user_id, this.searchService, req);
+    }
+    if (from_yap_screen) {
+      return this.sendYapSuggestions(
+        user_id,
+        req,
+        resultsLength,
+        doGradeSorting,
+        toCache,
+      );
     }
     let getAllRelationsIds = await this.searchService.getAllRelations(user_id);
 
@@ -752,6 +770,183 @@ with
     }
 
     if (fromSuggestion) {
+      Object.keys(result).map((r) => {
+        result[r]?.results?.map((_, idx) => {
+          if (result[r]?.results[idx].subtitle == '') {
+            result[r].results[idx].subtitle = null;
+          }
+        });
+      });
+    }
+
+    return result;
+  }
+
+  async sendYapSuggestions(
+    user_id: number,
+    req: Request,
+    resultsLength = 15,
+    doGradeSorting = true,
+    toCache = true,
+  ) {
+    if (req) {
+      await redDotHeadersHandler(user_id, this.searchService, req);
+    }
+    let getAllRelationsIds = [];
+
+    getAllRelationsIds = [...getAllRelationsIds, user_id];
+    const result: {
+      [key: string]: {
+        is_red_dot: boolean;
+        max_results: number;
+        pagination_result: number;
+        page_type: 0 | 1 | 2 | 3 | 4;
+        type?: 'invite';
+        main_title_subtitle?: string;
+        results: UserTile[];
+      };
+    } = {};
+
+    let [pending_friends, fof, from_school, from_contact, ci] =
+      await Promise.all([
+        this.searchService.getDirectRelations(user_id, [
+          RelationsStatusEnum.approved,
+          RelationsStatusEnum.sent,
+          RelationsStatusEnum.pending,
+        ]),
+
+        this.searchService.getFriendsOfFriendsUser(
+          user_id,
+          getAllRelationsIds,
+          resultsLength,
+        ),
+
+        this.searchService.getFromSchool(
+          user_id,
+          getAllRelationsIds,
+          resultsLength,
+          doGradeSorting,
+        ),
+
+        this.searchService.getFromContact(
+          user_id,
+          getAllRelationsIds,
+          'on_app_id',
+          resultsLength,
+        ),
+
+        this.searchService.getContactsToInvite(
+          user_id,
+          getAllRelationsIds,
+          'number',
+          resultsLength,
+        ),
+      ]);
+
+    let keys = [];
+    let lists = [];
+    if (toCache) {
+      keys.push(
+        this.cacheHelperService.pending_friends_data + 'send_yap' + user_id,
+      );
+      lists.push(pending_friends);
+
+      keys.push(this.cacheHelperService.fof_data + 'send_yap' + user_id);
+      lists.push(fof.map((r) => r.user_id));
+
+      keys.push(
+        this.cacheHelperService.from_school_data + 'send_yap' + user_id,
+      );
+      lists.push(from_school.map((r) => r.user_id));
+
+      keys.push(
+        this.cacheHelperService.from_contact_data + 'send_yap' + user_id,
+      );
+      lists.push(from_contact.map((r) => r.user_id));
+
+      keys.push(
+        this.cacheHelperService.contact_to_invite_data + 'send_yap' + user_id,
+      );
+      lists.push(ci.map((r) => r.number));
+
+      await this.cacheHelperService.LpushBucnh(
+        keys,
+        lists,
+        [1, 2, 3, 4, 5].map((r) => 3 * 60 * 60 * 1000),
+      );
+    }
+
+    const subtitleData = await this.searchService.subtitleFillterHelper(
+      user_id,
+      pending_friends,
+      true,
+    );
+
+    await this.inAppSuggestionsDataHandler(
+      result,
+      sendYapUserScreenSuggestions[0][
+        sendYapUserScreenSuggestions[0].length - 1
+      ],
+      pending_friends.map((r) => {
+        return { user_id: r, mutuals: subtitleData.result[r].mutuals };
+      }),
+      'user',
+      0,
+      RelationsStatusEnum.pending,
+    );
+
+    await this.inAppSuggestionsDataHandler(
+      result,
+      sendYapUserScreenSuggestions[1][
+        sendYapUserScreenSuggestions[1].length - 1
+      ],
+      fof,
+      'user',
+      1,
+    );
+
+    await this.inAppSuggestionsDataHandler(
+      result,
+      sendYapUserScreenSuggestions[2][
+        sendYapUserScreenSuggestions[2].length - 1
+      ],
+      from_school,
+      'user',
+      2,
+    );
+
+    await this.inAppSuggestionsDataHandler(
+      result,
+      sendYapUserScreenSuggestions[3][
+        sendYapUserScreenSuggestions[3].length - 1
+      ],
+      from_contact,
+      'user',
+      3,
+    );
+
+    await this.inAppSuggestionsDataHandler(
+      result,
+      sendYapUserScreenSuggestions[4][
+        sendYapUserScreenSuggestions[4].length - 1
+      ],
+      ci,
+      'number',
+      4,
+      undefined,
+      true,
+    );
+
+    let types = [];
+    Object.keys(result).map((r) => {
+      types.push(r);
+    });
+
+    if (types.length) {
+      result[types[types.length - 1]]['continuous'] = true;
+    }
+
+    if (true) {
       Object.keys(result).map((r) => {
         result[r]?.results?.map((_, idx) => {
           if (result[r]?.results[idx].subtitle == '') {
@@ -1002,6 +1197,16 @@ with
     if (req) {
       await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
     }
+    const { from_send_yap_screen, pagination_key, type } =
+      suggestionsPaginationDto;
+    if (from_send_yap_screen) {
+      return this.sendYapUserScreenSuggestionsPagination(
+        jwtDecoded,
+        suggestionsPaginationDto,
+        req,
+        false,
+      );
+    }
     const allRelations = await this.searchService.getAllRelations(
       jwtDecoded.user_id,
     );
@@ -1077,6 +1282,142 @@ with
       case 4:
         key =
           this.cacheHelperService.contact_to_invite_data + jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          friendsOfFriendsLength,
+        );
+        data = await this.searchService.getContactsToInvite(
+          jwtDecoded.user_id,
+          [...pagination_data.prev_ids.map((r) => +r), ...allRelations],
+          'number',
+        );
+        result = await this.inAppSuggestionsUserObjHandler(data, 'number');
+        break;
+      default:
+        throw new BadRequestException(ERROR_MESSAGE.INVALID_REQUEST);
+    }
+
+    const new_ids = [];
+    result.map((r) => {
+      if (!pagination_data.prev_idx_dict[r.user_id || r.id]) {
+        new_ids.push(r.user_id || r.id);
+      }
+    });
+
+    if (new_ids.length) {
+      await this.cacheHelperService.Lpush(key, new_ids, 120, true);
+    }
+
+    if (fromSuggestion) {
+      result?.map((_, idx) => {
+        if (result?.[idx]?.subtitle == '') {
+          result[idx].subtitle = null;
+        }
+      });
+    }
+
+    return result;
+  }
+
+  async sendYapUserScreenSuggestionsPagination(
+    jwtDecoded: jwtResponseInterface,
+    suggestionsPaginationDto: SuggestionsPaginationDto,
+    req: any,
+    fromSuggestion = false,
+  ) {
+    if (req) {
+      await redDotHeadersHandler(jwtDecoded.user_id, this.searchService, req);
+    }
+    const allRelations = [];
+    let result = [];
+    let key;
+    let pagination_data: {
+      prev_ids: any[];
+      to_fetch_old_ids: any[];
+      pagination_key_returning: number;
+      feed_per_call: number;
+      prev_idx_dict: {};
+    };
+    let data;
+    switch (suggestionsPaginationDto.type) {
+      case 0:
+        key =
+          this.cacheHelperService.pending_friends_data +
+          'send_yap' +
+          jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          friendsOfFriendsLength,
+        );
+        data = await this.searchService.getDirectRelations(
+          jwtDecoded.user_id,
+          [
+            RelationsStatusEnum.approved,
+            RelationsStatusEnum.sent,
+            RelationsStatusEnum.pending,
+          ],
+          [...pagination_data.prev_ids, ...allRelations],
+        );
+        result = await this.inAppSuggestionsUserObjHandler(
+          data,
+          'user',
+          RelationsStatusEnum.pending,
+        );
+        break;
+      case 1:
+        key =
+          this.cacheHelperService.fof_data + 'send_yap' + jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          friendsOfFriendsLength,
+        );
+        data = await this.searchService.getFriendsOfFriendsUser(
+          jwtDecoded.user_id,
+          [...pagination_data.prev_ids, ...allRelations],
+        );
+        result = await this.inAppSuggestionsUserObjHandler(data, 'user');
+        break;
+      case 2:
+        key =
+          this.cacheHelperService.from_school_data +
+          'send_yap' +
+          jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          fromSchoolLength,
+        );
+        data = await this.searchService.getFromSchool(jwtDecoded.user_id, [
+          ...pagination_data.prev_ids,
+          ...allRelations,
+        ]);
+        result = await this.inAppSuggestionsUserObjHandler(data, 'user');
+        break;
+      case 3:
+        key =
+          this.cacheHelperService.from_contact_data +
+          'send_yap' +
+          jwtDecoded.user_id;
+        pagination_data = await this.inAppSuggestionsPaginationHelper(
+          key,
+          suggestionsPaginationDto.pagination_key,
+          fromContactLength,
+        );
+        data = await this.searchService.getFromContact(
+          jwtDecoded.user_id,
+          [...pagination_data.prev_ids, ...allRelations],
+          'on_app_id',
+        );
+        result = await this.inAppSuggestionsUserObjHandler(data, 'user');
+        break;
+      case 4:
+        key =
+          this.cacheHelperService.contact_to_invite_data +
+          'send_yap' +
+          jwtDecoded.user_id;
         pagination_data = await this.inAppSuggestionsPaginationHelper(
           key,
           suggestionsPaginationDto.pagination_key,
@@ -1627,6 +1968,7 @@ FROM updt;
           notification_type: 'invite_unlock',
           notification_data: JSON.stringify({
             type: 'invite_unlock',
+            s_p: 'homeScreen10',
           }),
           retries: 10,
           sendDuringGoldenTime: undefined,
@@ -1652,6 +1994,7 @@ FROM updt;
           notification_type: 'invite_unlock',
           notification_data: JSON.stringify({
             type: 'invite_unlock',
+            s_p: 'homeScreen2',
           }),
           retries: 10,
           sendDuringGoldenTime: undefined,
@@ -1802,8 +2145,9 @@ FROM updt;
           id: details.id,
           gradient_num: details.gradient_num,
           is_crossable: false,
-          subtitle:
-            result[+r].mutuals ?? result[+r].gradeText ?? result[+r].instiText,
+          subtitle: (result[+r].mutuals ??
+            result[+r].gradeText ??
+            result[+r].instiText) as string,
           first_name: details.first_name,
           initials: initialsGenerator(details.first_name, details.last_name),
           last_name: details.last_name,

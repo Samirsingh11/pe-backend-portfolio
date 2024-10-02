@@ -11,6 +11,7 @@ import { User } from '../../user/entities/user.entity';
 import { Feature } from '../../features/entities/feature.entity';
 import { Question } from '../../questions/entities/question.entity';
 import { ExpiryTypeEnum } from '../../transaction_plans/enum/transaction_plan.enum';
+import { PhoneNumber } from '../../phone_number/entities/phone_number.entity';
 
 @Entity()
 @Index('upr_user_to_product', ['user_id', 'feature_id'], {
@@ -50,6 +51,13 @@ export class UserProductRelation {
   @ManyToOne(() => User)
   @JoinColumn({ name: 'target_user_id' })
   targetUser: User;
+
+  @Column({ nullable: true, default: null, name: 'target_number_id' })
+  target_number_id: number;
+
+  @ManyToOne(() => PhoneNumber)
+  @JoinColumn({ name: 'target_number_id' })
+  targetNumber: PhoneNumber;
 
   @Column({ nullable: true, default: null })
   question_id: number;

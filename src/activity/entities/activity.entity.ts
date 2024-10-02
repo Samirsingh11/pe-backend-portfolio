@@ -93,4 +93,7 @@ export class Activity {
 
   @Column({ nullable: true, default: null })
   invite_revealed: boolean;
+
+  @Column({ nullable: true, default: null })
+  send_directly: boolean;
 }

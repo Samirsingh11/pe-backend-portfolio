@@ -51,6 +51,8 @@ export class UserProductRelationsService {
     fromTime: Date,
     overrideCount?: number,
     overrideExpiryDays?: number,
+    activity_id?: number,
+    is_contact?: boolean,
   ) {
     const productData: {
       id: number;
@@ -100,6 +102,7 @@ export class UserProductRelationsService {
           notification_type: 'shop',
           notification_data: JSON.stringify({
             type: 'shop',
+            s_p: 'homeScreen2',
           }),
           retries: 10,
           sendDuringGoldenTime: undefined,
@@ -114,6 +117,8 @@ export class UserProductRelationsService {
         question_id,
         queryManager,
         true,
+        activity_id,
+        is_contact,
       );
     }
 
@@ -143,12 +148,13 @@ export class UserProductRelationsService {
             )
           : null,
         overrideCount ?? (r.count || r.feature_count),
-        target_user_id,
+        is_contact ? null : target_user_id,
+        is_contact ? target_user_id : null,
         question_id,
         is_coin_product,
       );
       queryStr.push(
-        `($${++n},$${++n},$${++n},$${++n},$${++n},$${++n},$${++n})`,
+        `($${++n},$${++n},$${++n},$${++n},$${++n},$${++n},$${++n},$${++n})`,
       );
     });
 
@@ -161,6 +167,7 @@ export class UserProductRelationsService {
         expiry_time,
         count,
         target_user_id,
+        target_number_id,
         question_id,
         is_coin_product
       )
@@ -211,6 +218,8 @@ export class UserProductRelationsService {
     is_coin_product?: boolean,
     queryManager?: EntityManager,
     fromTime?: Date,
+    activity_id?: number,
+    is_contact?: boolean,
   ) {
     let result: { [key: string]: { count: number; expiry_time: number } } = {};
     if (queryManager != null) {
@@ -222,6 +231,10 @@ export class UserProductRelationsService {
         is_coin_product,
         queryManager,
         fromTime,
+        undefined,
+        undefined,
+        activity_id,
+        is_contact,
       );
     } else {
       await this.userProductRelationRepo.manager.transaction(async (qq) => {
@@ -233,6 +246,10 @@ export class UserProductRelationsService {
           is_coin_product,
           qq,
           fromTime,
+          undefined,
+          undefined,
+          activity_id,
+          is_contact,
         );
       });
     }

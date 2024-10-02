@@ -2688,7 +2688,11 @@ LIMIT
     return freqData;
   }
 
-  async subtitleFillterHelper(user_id: number, other_user_ids: number[]) {
+  async subtitleFillterHelper(
+    user_id: number,
+    other_user_ids: number[],
+    mutuals_number = false,
+  ) {
     const [mutuals, userDetails] = await Promise.all([
       this.calculateMutuals(user_id, other_user_ids),
       this.userService.findBulkOtherUsers([user_id, ...other_user_ids]),
@@ -2696,7 +2700,7 @@ LIMIT
 
     const result: {
       [key: string]: {
-        mutuals?: string;
+        mutuals?: string | number;
         gradeText: string;
         instiText: string;
       };
@@ -2742,10 +2746,12 @@ LIMIT
 
     Object.keys(result).map((r) => {
       if (result[+r].mutuals != null) {
-        // @ts-ignore
-        result[+r].mutuals = `${+result[+r].mutuals} mutual ${
-          +result[+r].mutuals > 1 ? 'friends' : 'friend'
-        }`;
+        if (!mutuals_number) {
+          // @ts-ignore
+          result[+r].mutuals = `${+result[+r].mutuals} mutual ${
+            +result[+r].mutuals > 1 ? 'friends' : 'friend'
+          }`;
+        }
       }
     });
 
@@ -4186,7 +4192,7 @@ LIMIT
   }
 
   async numberSearch(user_id: number, numbers: string[]) {
-    const response: { number: string; mutuals: string }[] = [];
+    const response: { id: number; number: string; mutuals: string }[] = [];
     if (!numbers.length) {
       return response;
     }
@@ -4224,6 +4230,7 @@ LIMIT
 
     esResult.map((r) => {
       response.push({
+        id: r.number,
         mutuals: `${r.mutuals} mutual ${r.mutuals == 1 ? `friend` : 'friends'}`,
         number: queryResultDict[r.number]?.toString(),
       });

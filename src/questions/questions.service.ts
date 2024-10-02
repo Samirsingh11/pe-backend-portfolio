@@ -130,6 +130,7 @@ export enum selectedFromCategoryEnum {
   personalized = 'personalized',
   targeted = 'targeted',
   product_user = 'product_user',
+  send_directly = 'send_directly',
 }
 
 export const measure: {
@@ -212,6 +213,13 @@ export class QuestionsService {
     let coins = 0;
 
     await this.questionsRepo.manager.transaction(async (qq) => {
+      const sendYapDirectlyData = await this.cacheHelperService.hgetAll(
+        this.cacheHelperService.sendYapDirectlyData + user_id + activity_id,
+      );
+      if (Object.keys(sendYapDirectlyData)) {
+        attemptQuestionDto.option_id =
+          +sendYapDirectlyData['activity_options_id'];
+      }
       let result = (
         await qq.query(
           `
@@ -260,7 +268,10 @@ export class QuestionsService {
             left join phase_of_life pol on pol.id = um2.curr_pol_id
             left join institution ii on ii.id = pol.institution_id
           where
-            ao.id = $2
+            ao.activity_id=$1
+            and (ao.id = $2 OR (ao.selected_from_type='${selectedFromCategoryEnum.send_directly}'::selected_from_category_enum AND ao.selected IS TRUE))
+
+            limit 1
         ),
         updt_unseen_inbox as (
           UPDATE
@@ -411,22 +422,24 @@ export class QuestionsService {
       coins = (12 - members) * 2;
 
       if (members == 0) {
-        // const newYapsUnlocked = notificationDataHandler.newYapsUnlocked();
-        // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
-        //   `new_polls_after_hr_${user_id}`,
-        //   {
-        //     body: newYapsUnlocked.body,
-        //     bypass_last_notification_send_duration: true,
-        //     notification_data: JSON.stringify({}),
-        //     notification_type: 'new_yaps_unlocked',
-        //     retries: 10,
-        //     sendDuringGoldenTime: false,
-        //     title: newYapsUnlocked.title,
-        //     user_id,
-        //   },
-        //   eventDataListenerNameEnum.notification_event,
-        //   new Date().getTime() + 1.5 * 60 * 60 * 1000,
-        // );
+        const newYapsUnlocked = notificationDataHandler.newYapsUnlocked();
+        await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+          `new_polls_after_hr_${user_id}`,
+          {
+            body: newYapsUnlocked.body,
+            bypass_last_notification_send_duration: true,
+            notification_data: JSON.stringify({
+              s_p: 'homeScreen2',
+            }),
+            notification_type: 'new_yaps_unlocked',
+            retries: 10,
+            sendDuringGoldenTime: false,
+            title: newYapsUnlocked.title,
+            user_id,
+          },
+          eventDataListenerNameEnum.notification_event,
+          new Date().getTime() + 1.5 * 60 * 60 * 1000,
+        );
         nextPollIn = (
           await qq.query(
             `UPDATE user_master set next_polls_in=now() + interval '1 hour' where id=$1 RETURNING next_polls_in`,
@@ -500,6 +513,7 @@ export class QuestionsService {
               notification_type: 'coins_gift',
               notification_data: JSON.stringify({
                 type: 'coins_gift',
+                s_p: 'homeScreen3',
               }),
               retries: 10,
               sendDuringGoldenTime: undefined,
@@ -545,6 +559,18 @@ export class QuestionsService {
           document,
           ElasticSearchEnumValues.activity_idx,
         );
+      } else {
+        await qq.query(
+          `
+        UPDATE
+          user_master
+        set
+          curr_session_activity_skip_count = COALESCE(curr_session_activity_skip_count,0) + 1
+        where
+          id = $1
+          `,
+          [user_id],
+        );
       }
 
       await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.options_selected_events>(
@@ -572,6 +598,7 @@ export class QuestionsService {
             notification_type: 'yap_selected',
             notification_data: JSON.stringify({
               type: 'yap_selected',
+              s_p: 'homeScreen10',
             }),
             retries: 10,
             sendDuringGoldenTime: undefined,
@@ -2702,6 +2729,19 @@ where
           );
         }
 
+        await qq.query(
+          `
+          UPDATE
+            user_master
+          set
+            last_activity_batch_time = $1,
+            curr_session_activity_skip_count=0
+          where
+            id = $2
+          `,
+          [question_creation_time.toISOString(), jwtDecoded.user_id],
+        );
+
         query_result.map((r) => {
           question_id_to_activity_id_dict[r.question_id] = r.id;
         });
@@ -2915,15 +2955,20 @@ where
     question_id: number,
     manager?: EntityManager,
     sendNotifToFromUser = false,
+    activity_id?: number,
+    is_contact?: boolean,
   ) {
-    const toUserData = await this.userService.findSelfUser(to_user_id);
+    const toUserData = is_contact
+      ? null
+      : await this.userService.findSelfUser(to_user_id);
     const fromUserData = await this.userService.findSelfUser(from_user_id);
 
     const repo = manager ?? this.questionsRepo;
 
-    const data = (
-      await repo.query(
-        `
+    if (!activity_id) {
+      const data = (
+        await repo.query(
+          `
       select
         qq.*,
         qc.val as cat_val,
@@ -2935,154 +2980,154 @@ where
         
         where qq.id = $1
       `,
-        [question_id],
-      )
-    )[0];
+          [question_id],
+        )
+      )[0];
 
-    const isNewUser = fromUserData.creation_datetime
-      ? new Date().getTime() -
-          new Date(fromUserData.creation_datetime).getTime() <
-        oneDayMilis * 2
-      : false;
+      const isNewUser = fromUserData.creation_datetime
+        ? new Date().getTime() -
+            new Date(fromUserData.creation_datetime).getTime() <
+          oneDayMilis * 2
+        : false;
 
-    const contactNumberIds = await this.searchService.getRandomContactsUser(
-      from_user_id,
-      'notOnApp',
-      1000,
-    );
-
-    let optionIds = await this.getTopFourOptions(
-      from_user_id,
-      isNewUser,
-      data.cat_val,
-      data.sub_cat_val,
-      contactNumberIds.map((r) => r.number),
-      toUserData,
-      [],
-      [],
-      [],
-      0,
-      0,
-    );
-
-    optionIds = [
-      {
-        id: toUserData.phone_number.id,
-        key_category: null,
-        selected_from_category_type: null,
-      },
-      ...optionIds,
-    ].slice(0, 4);
-
-    optionIds = shuffle(optionIds);
-
-    const optionsIdsNumberIdToDataMap: {
-      [key: number]: {
-        id: number;
-        selected_from_category_type: selectedFromCategoryEnum;
-        key_category: string;
-      };
-    } = {};
-    optionIds.map((r) => {
-      optionsIdsNumberIdToDataMap[r.id] = r;
-    });
-
-    let options: {
-      id?: number;
-      referrer_id: number;
-      type: OptionTypeEnum;
-      key_category?: string;
-      selected_from_category_type?: string;
-    }[] = [];
-
-    if (optionIds.length) {
-      const data = await this.getNumberIdsOptionsData(
-        optionIds.map((r) => r.id),
+      const contactNumberIds = await this.searchService.getRandomContactsUser(
         from_user_id,
+        'notOnApp',
+        1000,
       );
-      Object.keys(data.userIds).map((r) => {
-        options.push({
-          id: null,
-          referrer_id: data.userIds[r],
-          type: OptionTypeEnum.friend,
-          key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
-          selected_from_category_type:
-            optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
-        });
+
+      let optionIds = await this.getTopFourOptions(
+        from_user_id,
+        isNewUser,
+        data.cat_val,
+        data.sub_cat_val,
+        contactNumberIds.map((r) => r.number),
+        fromUserData,
+        [to_user_id],
+        [to_user_id],
+        [],
+        0,
+        0,
+      );
+
+      optionIds = [
+        {
+          id: is_contact ? to_user_id : toUserData.phone_number.id,
+          key_category: null,
+          selected_from_category_type: null,
+        },
+        ...optionIds,
+      ].slice(0, 4);
+
+      optionIds = shuffle(optionIds);
+
+      const optionsIdsNumberIdToDataMap: {
+        [key: number]: {
+          id: number;
+          selected_from_category_type: selectedFromCategoryEnum;
+          key_category: string;
+        };
+      } = {};
+      optionIds.map((r) => {
+        optionsIdsNumberIdToDataMap[r.id] = r;
       });
 
-      Object.keys(data.newNumbersIds).map((r) => {
-        options.push({
-          id: data.newNumbersIds[r],
-          referrer_id: data.newNumbersIds[r],
-          type: OptionTypeEnum.contact,
-          key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
-          selected_from_category_type:
-            optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+      let options: {
+        id?: number;
+        referrer_id: number;
+        type: OptionTypeEnum;
+        key_category?: string;
+        selected_from_category_type?: string;
+      }[] = [];
+
+      if (optionIds.length) {
+        const data = await this.getNumberIdsOptionsData(
+          optionIds.map((r) => r.id),
+          from_user_id,
+        );
+        Object.keys(data.userIds).map((r) => {
+          options.push({
+            id: null,
+            referrer_id: data.userIds[r],
+            type: OptionTypeEnum.friend,
+            key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
+            selected_from_category_type:
+              optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+          });
         });
-      });
-    }
 
-    if (optionIds.length < 4 || options.length < 4) {
-      const influencers = await this.getInfluencerData([]);
-      let influencers_list = [];
-      Object.keys(influencers).map((r) =>
-        influencers_list.push(influencers[r]),
-      );
-      influencers_list = shuffle(influencers_list);
-      influencers_list = influencers_list.splice(0, 4);
-      options.push(...influencers_list);
-    }
+        Object.keys(data.newNumbersIds).map((r) => {
+          options.push({
+            id: data.newNumbersIds[r],
+            referrer_id: data.newNumbersIds[r],
+            type: OptionTypeEnum.contact,
+            key_category: optionsIdsNumberIdToDataMap[+r]?.key_category,
+            selected_from_category_type:
+              optionsIdsNumberIdToDataMap[+r]?.selected_from_category_type,
+          });
+        });
+      }
 
-    options = shuffle(options.slice(0, 4));
+      if (optionIds.length < 4 || options.length < 4) {
+        const influencers = await this.getInfluencerData([]);
+        let influencers_list = [];
+        Object.keys(influencers).map((r) =>
+          influencers_list.push(influencers[r]),
+        );
+        influencers_list = shuffle(influencers_list);
+        influencers_list = influencers_list.splice(0, 4);
+        options.push(...influencers_list);
+      }
 
-    const currTime = new Date().toISOString();
+      options = shuffle(options.slice(0, 4));
 
-    const params = [];
-    let paramn = 6;
-    const paramStr = [];
+      const currTime = new Date().toISOString();
 
-    options.map((r, idx) => {
-      paramStr.push(`((select
+      const params = [];
+      let paramn = 6;
+      const paramStr = [];
+
+      options.map((r, idx) => {
+        paramStr.push(`((select
           id
         from
           insert_ac limit 1),$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn},$${++paramn})`);
 
-      let user_id = null;
-      let contact_id = null;
-      let influencer_id = null;
-      switch (r.type) {
-        case OptionTypeEnum.friend:
-          user_id = r.referrer_id;
-          break;
-        case OptionTypeEnum.contact:
-          contact_id = r.referrer_id;
-          break;
-        case OptionTypeEnum.incontact:
-          user_id = r.referrer_id;
-          break;
-        case OptionTypeEnum.influencer:
-          influencer_id = r.referrer_id;
-          break;
-      }
+        let user_id = null;
+        let contact_id = null;
+        let influencer_id = null;
+        switch (r.type) {
+          case OptionTypeEnum.friend:
+            user_id = r.referrer_id;
+            break;
+          case OptionTypeEnum.contact:
+            contact_id = r.referrer_id;
+            break;
+          case OptionTypeEnum.incontact:
+            user_id = r.referrer_id;
+            break;
+          case OptionTypeEnum.influencer:
+            influencer_id = r.referrer_id;
+            break;
+        }
 
-      params.push(
-        ...[
-          r.type,
-          idx + 1,
-          user_id,
-          contact_id,
-          to_user_id == user_id,
-          influencer_id,
-          r.key_category,
-          r.selected_from_category_type,
-        ],
-      );
-    });
+        params.push(
+          ...[
+            r.type,
+            idx + 1,
+            user_id,
+            contact_id,
+            to_user_id == user_id || r.id == to_user_id,
+            influencer_id,
+            r.key_category,
+            r.selected_from_category_type,
+          ],
+        );
+      });
 
-    const result = (
-      await repo.query(
-        `
+      const result = (
+        await repo.query(
+          `
     WITH
   insert_ac as (
     INSERT INTO
@@ -3123,102 +3168,219 @@ where
           insert_ac
       ) as activity_id,
         other_um.id as other_user_id,
-        other_um.phone_number_id as other_user_pn_id,
+        ${
+          is_contact
+            ? `pnr.id as other_user_pn_id`
+            : `other_um.phone_number_id as other_user_pn_id`
+        } ,
         other_um.first_name as other_user_first_name
+        
       from
         user_master self_um
         left join phase_of_life pol on pol.id=self_um.curr_pol_id
         left join institution ii on ii.id=pol.institution_id
         left join user_master other_um on other_um.id = $6
+        left join phone_number pnr on pnr.id=$6
       where
         self_um.id = $5
       `,
-        [
-          1,
-          currTime,
-          question_id,
-          from_user_id,
-          from_user_id,
-          to_user_id,
-          ...params,
-        ],
-      )
-    )[0];
+          [
+            1,
+            currTime,
+            question_id,
+            from_user_id,
+            from_user_id,
+            to_user_id,
+            ...params,
+          ],
+        )
+      )[0];
 
-    if (result.other_user_pn_id) {
-      const document = {
-        id: result.activity_id,
-        selected_user_id: result.other_user_id,
-        selected_number_id: result.other_user_pn_id,
-        from_user_id: from_user_id,
-        from_number_id: result.self_user_pn_id,
-        type: result.q_type,
-        activity_id: result.activity_id,
-        question_id: question_id,
-        selected_time: new Date(currTime).getTime(),
-      };
-      await this.searchService.indexDocument(
-        document,
-        ElasticSearchEnumValues.activity_idx,
-      );
-    }
-    await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.options_selected_events>(
-      `selected_user_${Math.random()}_${from_user_id}`,
-      {
-        activity_id: result.activity_id,
-        self_user_id: from_user_id,
-        time: new Date().toISOString(),
-      },
-      eventDataListenerNameEnum.options_selected_events,
-      new Date().getTime(),
-    );
-    if (result.other_user_id) {
-      await this.userService.updatePersonalData(
-        [result.other_user_id],
-        [{ number_of_drips_by: 1 }],
-        repo,
-      );
-      const yapNotif = notificationDataHandler.gotSelectedNotif(
-        result.self_user_gender,
-        result.self_user_insti_name,
-      );
-      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
-        `notif_${Math.random()}_${result.other_user_pn_id}`,
+      if (result.other_user_pn_id) {
+        const document = {
+          id: result.activity_id,
+          selected_user_id: result.other_user_id,
+          selected_number_id: result.other_user_pn_id,
+          from_user_id: from_user_id,
+          from_number_id: result.self_user_pn_id,
+          type: result.q_type,
+          activity_id: result.activity_id,
+          question_id: question_id,
+          selected_time: new Date(currTime).getTime(),
+        };
+        await this.searchService.indexDocument(
+          document,
+          ElasticSearchEnumValues.activity_idx,
+        );
+      }
+      await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.options_selected_events>(
+        `selected_user_${Math.random()}_${from_user_id}`,
         {
-          body: yapNotif.body,
-          title: yapNotif.title,
-          bypass_last_notification_send_duration: true,
-          notification_type: 'yap_selected',
-          notification_data: JSON.stringify({
-            type: 'yap_selected',
-          }),
-          retries: 10,
-          sendDuringGoldenTime: undefined,
-          user_id: result.other_user_id,
+          activity_id: result.activity_id,
+          self_user_id: from_user_id,
+          time: new Date().toISOString(),
         },
-        eventDataListenerNameEnum.notification_event,
+        eventDataListenerNameEnum.options_selected_events,
+        new Date().getTime(),
       );
-
-      if (sendNotifToFromUser) {
-        const fromUserNotif = notificationDataHandler.sendYapDirectly(
-          result.other_user_first_name,
+      if (result.other_user_id) {
+        await this.userService.updatePersonalData(
+          [result.other_user_id],
+          [{ number_of_drips_by: 1 }],
+          repo,
+        );
+        const yapNotif = notificationDataHandler.gotSelectedNotif(
+          result.self_user_gender,
+          result.self_user_insti_name,
         );
         await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
           `notif_${Math.random()}_${result.other_user_pn_id}`,
           {
-            body: fromUserNotif.body,
-            title: fromUserNotif.title,
+            body: yapNotif.body,
+            title: yapNotif.title,
             bypass_last_notification_send_duration: true,
-            notification_type: 'shop',
+            notification_type: 'yap_selected',
             notification_data: JSON.stringify({
-              type: 'shop',
+              type: 'yap_selected',
+              s_p: 'homeScreen10',
             }),
             retries: 10,
             sendDuringGoldenTime: undefined,
-            user_id: from_user_id,
+            user_id: result.other_user_id,
           },
           eventDataListenerNameEnum.notification_event,
         );
+
+        const contactData =
+          await this.contactBookService.bunchNumberIdDetailsFormatted(
+            [to_user_id],
+            from_user_id,
+            true,
+          );
+        let contact_id = contactData[to_user_id].ci_id;
+        if (sendNotifToFromUser) {
+          if (is_contact) {
+            result.other_user_first_name = contactData[to_user_id]?.name;
+          }
+          if (result.other_user_first_name) {
+            const fromUserNotif = notificationDataHandler.sendYapDirectly(
+              result.other_user_first_name,
+            );
+            await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+              `notif_${Math.random()}_${result.other_user_pn_id}`,
+              {
+                body: fromUserNotif.body,
+                title: fromUserNotif.title,
+                bypass_last_notification_send_duration: true,
+                notification_type: 'shop',
+                notification_data: JSON.stringify({
+                  type: 'shop',
+                  s_p: 'homeScreen2',
+                }),
+                retries: 10,
+                sendDuringGoldenTime: undefined,
+                user_id: from_user_id,
+              },
+              eventDataListenerNameEnum.notification_event,
+            );
+          }
+        }
+      }
+    } else {
+      const contactData = is_contact
+        ? await this.contactBookService.bunchNumberIdDetailsFormatted(
+            [to_user_id],
+            from_user_id,
+            true,
+          )
+        : null;
+      let contact_id = contactData?.[to_user_id]?.ci_id;
+
+      const finalResponse = await this.questionsRepo.query(
+        `
+          with
+            acc as (
+              UPDATE
+                activity
+              set
+                action = $8,
+                send_directly = true
+              where
+                activity.id = $1
+                and action is null
+              RETURNING id
+            )
+          INSERT into
+            activities_options(
+              activity_id,
+              option_type,
+              "order",
+              user_id,
+              contact_id,
+              selected,
+              selected_from_type
+            )
+          select $1, $2, $3, $4, $5, $6, $7 from acc where acc.id is not null
+
+          RETURNING id
+        `,
+        [
+          activity_id,
+          OptionTypeEnum.friend,
+          Math.floor(22 + Math.random() * 5),
+          is_contact ? null : to_user_id,
+          is_contact ? contact_id : null,
+          true,
+          selectedFromCategoryEnum.send_directly,
+          ActivtiesActionTypeEnum.ATTEMPTED,
+        ],
+      );
+      if (finalResponse[0]?.id) {
+        const data = {
+          activity_id: activity_id,
+          is_contact,
+          to_user_id,
+          activity_options_id: finalResponse[0]?.id,
+        };
+        await this.cacheHelperService.hset(
+          this.cacheHelperService.sendYapDirectlyData +
+            from_user_id +
+            activity_id,
+          data,
+          60,
+        );
+
+        if (sendNotifToFromUser) {
+          let name;
+          if (is_contact) {
+            name = contactData[to_user_id]?.name;
+          } else {
+            const fdata = await this.userService.findBulkOtherUsers([
+              to_user_id,
+            ]);
+            name = fdata[to_user_id].first_name;
+          }
+          if (name) {
+            const fromUserNotif = notificationDataHandler.sendYapDirectly(name);
+            await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.notification_event>(
+              `notif_${Math.random()}_${name}_${from_user_id}_${to_user_id}`,
+              {
+                body: fromUserNotif.body,
+                title: fromUserNotif.title,
+                bypass_last_notification_send_duration: true,
+                notification_type: 'shop',
+                notification_data: JSON.stringify({
+                  type: 'shop',
+                  s_p: 'homeScreen2',
+                }),
+                retries: 10,
+                sendDuringGoldenTime: undefined,
+                user_id: from_user_id,
+              },
+              eventDataListenerNameEnum.notification_event,
+            );
+          }
+        }
       }
     }
   }
@@ -3954,7 +4116,7 @@ where
       hardExcludeList.push(...exclude_number_list);
     }
 
-    const fs = require('fs');
+    // const fs = require('fs');
 
     let options = await this.getTopFourOptionsHandler(
       user_id,

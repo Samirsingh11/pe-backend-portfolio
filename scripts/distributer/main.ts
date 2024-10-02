@@ -92,6 +92,7 @@ class App {
         'contacts_save_event',
         'device_local_events',
         'new_yaps',
+        'gift_processor',
       ];
     }
 

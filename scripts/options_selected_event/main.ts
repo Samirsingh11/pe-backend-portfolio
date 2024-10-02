@@ -594,7 +594,7 @@ class App {
         inner join institution ii on ii.id = pol.institution_id
       where
         ao.activity_id = $1
-        and ao.order <= CASE WHEN aoo.order IS NOT NULL THEN aoo.order ELSE 20 END
+        and ao.order <= 100
             `,
           [eventData.activity_id, eventData.self_user_id],
         );
@@ -668,7 +668,9 @@ class App {
             if (optionsData[0].cat == 'crush') {
               delta = 1;
               // TODO: single user can update the score other might not like it fix it
-              const thisCatFinalScore = personalScore[selectedNumberId] + 1;
+              const thisCatFinalScore =
+                personalScore[selectedNumberId] +
+                (selctedNumberSelectedFromType == 'send_directly' ? 2 : 1);
               if (thisCatFinalScore > crushTypeLevelUpThreshold) {
                 personalizedSubCategoryId = this.getNextEvent(
                   personalizedSubCategoryId,
@@ -677,7 +679,9 @@ class App {
                 delta = 0;
               }
             } else {
-              delta = Math.max(0, maxScore - finalScore[selectedNumberId]) + 1;
+              delta =
+                Math.max(0, maxScore - finalScore[selectedNumberId]) +
+                (selctedNumberSelectedFromType == 'send_directly' ? 2 : 1);
             }
           }
 

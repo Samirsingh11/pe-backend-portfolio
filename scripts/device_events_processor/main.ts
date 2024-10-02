@@ -891,6 +891,14 @@ class App {
             (lastPage != eventData.currentPage || eventData.end_session) &&
             !skipEvent
           ) {
+            // update send yap from question screen:
+            let sendYapFromQuestionScreenvisit = false;
+            if (
+              lastPage != 'ShopScreen' &&
+              eventData.currentPage == 'SendYapUserScreen'
+            ) {
+              sendYapFromQuestionScreenvisit = true;
+            }
             if (eventData.engagement_type) {
               let lastPage = (
                 await this.redisClient.zrevrange(
@@ -988,7 +996,20 @@ from
                 ],
               );
 
-              if (eventData.currentPage && eventData.currentPage != 'NULL')
+              if (sendYapFromQuestionScreenvisit && eventData.user_id) {
+                await this.dataSource.query(
+                  `
+                  UPDATE
+                    user_master
+                  set
+                  	last_went_to_send_directly_yap_time=$1
+                  where
+                    id = $2
+                  `,
+                  [new Date(eventData.eventTIme), eventData.user_id],
+                );
+              }
+              if (eventData.currentPage && eventData.currentPage != 'NULL') {
                 await this.redisClient.zadd(
                   user_page_data_key,
                   ...[
@@ -996,6 +1017,7 @@ from
                     eventData.currentPage,
                   ],
                 );
+              }
 
               // you data upto 1.5 hours
               await this.redisClient.expire(user_page_data_key, 1.5 * 60 * 60);

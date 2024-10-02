@@ -407,6 +407,13 @@ class App {
                 // payloadToSend = JSON.stringify(payloadToSend);
                 // }
 
+                if (eventData.notification_data) {
+                  const parsed = JSON.parse(eventData.notification_data);
+                  Object.keys(parsed).map((r) => {
+                    payloadToSend[r] = parsed[r]?.toString();
+                  });
+                }
+
                 const resp = await admin.messaging().send({
                   token: notificationData.fcm_token,
                   data: payloadToSend,
