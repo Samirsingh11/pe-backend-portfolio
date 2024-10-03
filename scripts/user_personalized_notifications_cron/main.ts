@@ -699,7 +699,7 @@ class App {
         from
           user_master um
           left join user_notification_send uns on uns.user_id = um.id
-          and uns.notif_name = 'send_yap_directly'
+          and uns.notif_name = 'question_skip_info'
           left join user_detailed_data udd on udd.user_id = um.id
           left join LATERAL (
             select
