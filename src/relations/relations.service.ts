@@ -810,11 +810,24 @@ select * from u2;
       { onboarding: true },
     );
 
+    const notifs = [
+      {
+        title: 'cha-ching! ⚡',
+        body: 'you just got free 1000 coins💰',
+      },
+      {
+        title: '1000 coins credited to your account 🟡',
+        body: 'use coins to send a YAP to someone you know',
+      },
+    ];
+
+    const notifToUse = notifs[Math.floor(Math.random() * notifs.length)];
+
     await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.gift_processor>(
       `onboarding_gift_${user_id}_${Math.random()}`,
       {
-        notif_title: 'we have gifted you 1000 coins',
-        notig_subtitle: 'enojoyyy',
+        notif_title: notifToUse.title,
+        notig_subtitle: notifToUse.body,
         user_id: user_id,
         products: {
           18: {

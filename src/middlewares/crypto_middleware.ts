@@ -9,6 +9,8 @@ import { KeyVaultService } from '../utils/key_vault/key_vault.service';
 import { TokenInfo } from '../auth/interfaces/token_info.interface';
 import { HeadersKeyEnum } from '../auth/enums/auth.enum';
 import { jwtDecode } from 'jwt-decode';
+import { globalLogger } from '../app.module';
+import { LoggerMiddleware } from './logger_middleware';
 
 @Injectable()
 export class CryptoMiddleware implements NestMiddleware {
@@ -47,6 +49,11 @@ export class CryptoMiddleware implements NestMiddleware {
     const originalJson = res.json.bind(res);
 
     res.json = (body: any) => {
+      if (res.statusCode >= 500) {
+        globalLogger.error(
+          `ERROR LOG: ${req.body} ${JSON.stringify(req.body)}`,
+        );
+      }
       if (typeof body === 'object' && body !== null) {
         const auth = req.get('authorization')?.replace('Bearer', '').trim();
         if (auth) tokenInfo = jwtDecode(auth);
