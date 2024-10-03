@@ -18,6 +18,9 @@ import {
 import { CustomJwtStrategyVerifier } from './utils/customJwtVerify.util';
 import { SearchService } from './search/search.service';
 import { redDotHeadersHandler } from './utils/red_dot_headers_handler';
+import { InjectRepository } from '@nestjs/typeorm';
+import { KeyVault } from './utils/key_vault/entities/key_vault.entity';
+import { Repository } from 'typeorm';
 
 export const defaultConstants = {
   lateInitInstaAppId: '',
@@ -44,22 +47,52 @@ export class AppController {
     @Inject(forwardRef(() => CacheHelperService))
     private readonly cacheHelperService: CacheHelperService,
 
+    @InjectRepository(KeyVault)
+    private readonly keyVaultRepo: Repository<KeyVault>,
     @Inject(forwardRef(() => SearchService))
     private readonly searchService: SearchService,
   ) {}
 
   @SkipAuth()
   @Get('configs')
-  async constants(@Body() body, @Request() req) {
+  async constants(
+    @Body() body,
+    @Request() req,
+    @GetHeaderCustom(HeadersKeyEnum.DEVICEID) device_id: string,
+  ) {
+    let user_id;
     try {
       const token = req.get('authorization')?.replace('Bearer', '').trim();
-      let user_id;
       const tokenInfo = CustomJwtStrategyVerifier(token);
       user_id = tokenInfo?.user_id;
       await redDotHeadersHandler(user_id, this.searchService, req);
     } catch (e) {}
 
-    return { ...defaultConstants };
+    const overrideConstants = {};
+
+    if (device_id) {
+      const data = await this.keyVaultRepo.query(
+        `
+        select
+          pnr.number,um.id
+        from
+          user_detailed_data udd
+          left join user_master um on um.id=udd.user_id
+          left join phone_number pnr on pnr.id=um.phone_number_id
+        where
+          udd.current_device_id = $1
+        `,
+        [device_id],
+      );
+      // BUG FIX, mixpanel
+
+      if (data?.number?.[0] != '1' || data.id == null) {
+        overrideConstants['mixPannelToken'] =
+          '';
+      }
+    }
+
+    return { ...defaultConstants, ...overrideConstants };
   }
 
   @SkipAuth()

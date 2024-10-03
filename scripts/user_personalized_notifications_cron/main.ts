@@ -126,7 +126,7 @@ const AppDataSource = new DataSource({
   password: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_PASSWORD,
   database: process.env.YAP_DB_NEW_IND_LOCAL_2_DATABASE_DEFAULTDB,
 
-  logging: true,
+  logging: false,
   entities: [join(__dirname, '**', '*.entity.{ts,js}')],
   migrations: [join(__dirname, 'database/migrations/*{.ts,.js}')],
 });

@@ -5109,7 +5109,7 @@ LIMIT
   }
 
   async getTopYaps(user_id: number, number_id: number) {
-    const result = await this.elasticsearchService.search({
+    const body = {
       size: 0,
       query: {
         bool: {
@@ -5165,11 +5165,20 @@ LIMIT
           },
         },
       },
-    });
+    };
+    try {
+      const result = await this.elasticsearchService.search(body);
 
-    return result['aggregations']?.['questions']?.['buckets']?.map(
-      (r) => r.key,
-    );
+      return result['aggregations']?.['questions']?.['buckets']
+        ?.map((r) => r.key)
+        ?.slice(0, 4);
+    } catch (e) {
+      globalLogger.error(
+        `top yaps error: ${body} ${e} ${JSON.stringify(e)}`,
+        e,
+      );
+      return [];
+    }
   }
 
   async updateRelations(user_id: number, relations: any[]) {
