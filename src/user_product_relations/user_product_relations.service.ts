@@ -339,7 +339,40 @@ export class UserProductRelationsService {
     userId: number,
     expend = 1,
     manager: EntityManager,
+    from_question_screen?: boolean,
   ) {
+    if (from_question_screen) {
+      const result = (
+        await this.userProductRelationRepo.query(
+          `
+        UPDATE
+          user_master
+        set
+          free_send_yap_directly_count = GREATEST(
+            COALESCE(user_master.free_send_yap_directly_count, 0) - 1,
+            0
+          )
+        where
+          id = $1
+          and free_send_yap_directly_count > 0
+
+          RETURNING id
+        `,
+          [userId],
+        )
+      )[0];
+
+      if (result[0]?.id) {
+        await this.userService.updatePersonalData(
+          [userId],
+          [{ free_send_yap_directly_count_by: -1 }],
+          undefined,
+          true,
+        );
+
+        return;
+      }
+    }
     let allZero = true;
     const data = await manager.query(
       `

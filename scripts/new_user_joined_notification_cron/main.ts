@@ -607,7 +607,7 @@ class App {
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
-      !Number.isNaN(score) ? new Date().getTime() : score,
+      Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
     if (event_name != 'device_local_events') {

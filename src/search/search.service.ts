@@ -3656,6 +3656,11 @@ LIMIT
               ],
             },
           },
+          sort: [
+            {
+              selected_time: 'desc',
+            },
+          ],
         },
       }),
       this.elasticsearchService.search({
@@ -3675,6 +3680,11 @@ LIMIT
               ],
             },
           },
+          sort: [
+            {
+              creation_datetime: 'desc',
+            },
+          ],
         },
       }),
     ]);
@@ -3702,7 +3712,7 @@ LIMIT
 
     let result = [...feed_data, ...notif_data];
 
-    result = result.sort((a, b) => b.time - a.time).splice(0, 12);
+    result = result.sort((a, b) => b.time - a.time).splice(0, max_items);
 
     return result;
   }

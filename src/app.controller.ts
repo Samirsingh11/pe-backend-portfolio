@@ -37,6 +37,8 @@ export const defaultConstants = {
   showDeleteAccButtomSheetModal: false,
   shareQuestionPrompt: `I can't stop stalking their Instagram`,
   imgLoadTimeMilis: 1000,
+  lateInitTotalContactsInvite: 5,
+  questionFlow: Math.floor(Math.random() * 3),
   // showPremiumPopUpOnPayButton: false,
 };
 
@@ -91,6 +93,8 @@ export class AppController {
           '';
       }
     }
+
+    defaultConstants.questionFlow = Math.floor(Math.random() * 3);
 
     return { ...defaultConstants, ...overrideConstants };
   }

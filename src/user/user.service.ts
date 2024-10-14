@@ -130,9 +130,9 @@ export class UserService {
       return null;
     }
 
-    if (Object.keys(self_user).findIndex((r) => r == 'invite_count') != -1) {
-      self_user['invite_count'] = +self_user?.invite_count;
-    }
+    // if (Object.keys(self_user).findIndex((r) => r == 'invite_count') != -1) {
+    // }
+    self_user['invite_count'] = +(self_user?.invite_count ?? 0);
 
     let user = new User();
     self_user['id'] = parseInt(self_user['id'], 10);
@@ -146,6 +146,14 @@ export class UserService {
     self_user['yob'] = self_user['dob'] ? +self_user['dob'] : null;
     self_user['dob_count'] = +self_user['dob_count'];
     self_user['snap_id'] = self_user['snap_id'];
+
+    self_user['share_count'] = +(self_user['share_count'] ?? 0);
+    self_user['user_flows'] = +(self_user['user_flows'] ?? 0);
+    self_user['share_count_inbox'] = +(self_user['share_count_inbox'] ?? 0);
+    self_user['free_send_yap_directly_count'] = +(
+      self_user['free_send_yap_directly_count'] ?? 0
+    );
+    self_user['share_count_yaps'] = +(self_user['share_count_yaps'] ?? 0);
     self_user['grade_change_count'] = +self_user['grade_change_count'];
     self_user['insti_change_count'] = +self_user['insti_change_count'];
     self_user['first_name_change_count'] =
@@ -375,8 +383,6 @@ export class UserService {
         ? !instiLaunch
         : self_user.curr_pol.institution.waitlist_launch;
 
-    // console.log(self_user.phone_number);
-
     self_user['num_of_yaps'] = self_user['num_of_flames'];
 
     return self_user;
@@ -394,6 +400,9 @@ export class UserService {
       pending_yaps_count_increase_by?: number; // all 3 upto these 2 in the bottom
       pending_friend_requests_increase_by?: number;
       not_revealed_inboxes_increase_by?: number;
+      share_count_inbox_by?: number;
+      share_count_question_by?: number;
+      free_send_yap_directly_count_by?: number;
     }[],
     manager?: any,
     only_redis = false,
@@ -408,7 +417,10 @@ export class UserService {
         data.number_of_friends_by ||
         data.invite_count_by ||
         data.grade_change_count_increase_by ||
-        data.insti_change_count_increase_by
+        data.insti_change_count_increase_by ||
+        data.share_count_inbox_by ||
+        data.share_count_question_by ||
+        data.free_send_yap_directly_count_by
       ) {
         const redisKey = this.cacheHelperService.self_user_data + user_id;
         await this.userRepo.manager.transaction(async (qq) => {
@@ -471,6 +483,29 @@ export class UserService {
             params.push(data.not_revealed_inboxes_increase_by);
           }
 
+          if (data.share_count_inbox_by) {
+            queryParams.push(
+              `share_count_inbox=COALESCE(user_master.share_count_inbox,0) + $${++paramn}`,
+            );
+            params.push(data.share_count_inbox_by);
+          }
+
+          if (data.share_count_question_by) {
+            queryParams.push(
+              `share_count_yaps=COALESCE(user_master.share_count_yaps,0) + $${++paramn}`,
+            );
+            params.push(data.share_count_question_by);
+          }
+
+          if (data.share_count_question_by || data.share_count_inbox_by) {
+            queryParams.push(
+              `share_count=COALESCE(user_master.share_count,0) + $${++paramn}`,
+            );
+            params.push(
+              data.share_count_question_by || data.share_count_inbox_by,
+            );
+          }
+
           const redisExists = await this.cacheHelperService.keyExists(redisKey);
 
           params.push(user_id);
@@ -494,6 +529,67 @@ export class UserService {
                 'num_of_flames',
                 data.number_of_drips_by,
               );
+            }
+
+            let shareKey = null;
+            let shareKeyBy = 0;
+
+            if (data.share_count_inbox_by != null) {
+              try {
+                shareKey = 'share_count_inbox';
+                shareKeyBy = data.share_count_inbox_by;
+                await this.cacheHelperService.Hincrby(
+                  redisKey,
+                  'share_count_inbox',
+                  data.share_count_inbox_by,
+                );
+              } catch (e) {
+                await this.cacheHelperService.hset(redisKey, {
+                  share_count_inbox: 1,
+                });
+              }
+            }
+
+            if (data.free_send_yap_directly_count_by != null) {
+              try {
+                await this.cacheHelperService.Hincrby(
+                  redisKey,
+                  'free_send_yap_directly_count',
+                  data.free_send_yap_directly_count_by,
+                );
+              } catch (e) {
+                console.log({ e });
+              }
+            }
+
+            if (data.share_count_question_by != null) {
+              try {
+                shareKey = 'share_count_yaps';
+                shareKeyBy = data.share_count_question_by;
+                await this.cacheHelperService.Hincrby(
+                  redisKey,
+                  'share_count_yaps',
+                  data.share_count_question_by,
+                );
+              } catch (e) {
+                await this.cacheHelperService.hset(redisKey, {
+                  share_count_yaps: 1,
+                });
+              }
+            }
+
+            if (shareKey) {
+              try {
+                await this.cacheHelperService.Hincrby(
+                  redisKey,
+                  shareKey,
+                  shareKeyBy,
+                );
+              } catch (e) {
+                await this.cacheHelperService.hset(redisKey, {
+                  [shareKey]: shareKeyBy,
+                });
+              }
             }
 
             if (data.invite_count_by) {

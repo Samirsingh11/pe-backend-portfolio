@@ -513,7 +513,7 @@ class App {
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
-      !Number.isNaN(score) ? new Date().getTime() : score,
+      Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
     await this.redisClient.set(singleDataKey, JSON.stringify(event_data_obj));

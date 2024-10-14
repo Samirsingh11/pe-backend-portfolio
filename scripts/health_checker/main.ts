@@ -191,6 +191,8 @@ class App {
           'power_user_cron',
           'decay_cron',
           'new_user_joined_notification_cron',
+          'personalized_notification_cron',
+          'gift_processor',
         ];
       }
 

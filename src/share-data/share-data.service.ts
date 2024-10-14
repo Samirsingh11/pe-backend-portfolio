@@ -36,8 +36,7 @@ export class ShareDataService {
     req_time: string,
     device_id: string,
   ) {
-    const { page_id, raw, resource_id, status, timestamp } =
-      createShareDatumDto;
+    let { page_id, raw, resource_id, status, timestamp } = createShareDatumDto;
 
     // TODO setup engagement
     // await this.cacheHelperService.pushEvent<eventDataListenerNameEnum.device_local_events>(
@@ -55,6 +54,13 @@ export class ShareDataService {
     // );
     const isInvite =
       page_id.includes('InviteScreen') || page_id.includes('AddFriendScreen');
+
+    const shareText = page_id.split('_')[0];
+    const isShare = shareText == 'share-purpose' ? true : false;
+
+    if (isShare) {
+      page_id = page_id.split('_')[1];
+    }
 
     await this.cacheHelperService
       .pushEvent<eventDataListenerNameEnum.device_local_events>(
@@ -84,6 +90,14 @@ export class ShareDataService {
       const result = await this.contactBookService.invite(
         self_user_id,
         resource_id,
+        data,
+      );
+
+      return result;
+    } else if (isShare) {
+      const data = await this.whichProductToAlot(page_id);
+      const result = await this.contactBookService.hasShared(
+        self_user_id,
         data,
       );
 

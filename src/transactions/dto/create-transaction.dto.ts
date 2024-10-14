@@ -24,6 +24,10 @@ export class CreateTransactionDto {
   @IsBoolean()
   @IsOptional()
   selected_contact: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  from_question_screen: boolean;
 }
 
 export class VerifyPaymentDto {

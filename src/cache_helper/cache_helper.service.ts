@@ -549,10 +549,12 @@ export class CacheHelperService implements OnModuleInit {
     const singleDataKey = event_name + event_key + 'data';
 
     const members = [
-      !Number.isNaN(score) ? new Date().getTime() : score,
+      Number.isNaN(score) ? new Date().getTime() : score,
       event_key,
     ];
-    if (event_name == eventDataListenerNameEnum.options_picked_events) {
+
+    if (event_name == eventDataListenerNameEnum.notification_event) {
+      // console.log({ event_name }, { members });
     }
 
     await this.cacheManager.set(singleDataKey, JSON.stringify(event_data_obj));

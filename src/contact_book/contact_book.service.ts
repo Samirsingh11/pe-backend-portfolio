@@ -1706,6 +1706,8 @@ with
       );
     }
 
+    // console.log(result.results);
+
     return result;
   }
 
@@ -1793,6 +1795,29 @@ with
     );
 
     return result;
+  }
+
+  async hasShared(
+    user_id: number,
+    whichProductToAlot?: 'reveal' | 'questions',
+  ) {
+    let toReturn = {};
+    await this.contactBookRepo.manager.transaction(async (qq) => {
+      const key =
+        whichProductToAlot == 'reveal'
+          ? 'share_count_inbox_by'
+          : 'share_count_question_by';
+      await this.userService.updatePersonalData([user_id], [{ [key]: 1 }], qq);
+
+      toReturn = await this.alotInviteProduct(
+        whichProductToAlot,
+        qq,
+        user_id,
+        new Date().getTime() + 20 * 1000,
+      );
+    });
+
+    return toReturn;
   }
 
   async invite(
@@ -1947,6 +1972,7 @@ FROM updt;
     whichProductToAlot: 'reveal' | 'questions',
     manager: any,
     user_id: number,
+    score?: number,
   ) {
     if (whichProductToAlot == 'reveal') {
       const data = await this.userProductRelationsService.alotProducts(
@@ -1975,6 +2001,7 @@ FROM updt;
           user_id: user_id,
         },
         eventDataListenerNameEnum.notification_event,
+        score,
       );
 
       return data;
@@ -2001,6 +2028,7 @@ FROM updt;
           user_id: user_id,
         },
         eventDataListenerNameEnum.notification_event,
+        score,
       );
     }
   }
@@ -2014,14 +2042,14 @@ FROM updt;
 
     const result = {
       page_title: 'invite Friends',
-      total_invites: 3,
+      total_invites: 5,
       title1: 'yap works',
       title_1_final_page: 'your friends have ',
       title2: 'better with friends',
       title_2_final_page: 'been invited.',
       final_page_btn_txt: 'continue', // change acc to from screen requested
       share_text: 'hey checkout this app!',
-      subtitle: 'invite 3 friends',
+      subtitle: 'invite 5 friends',
       profile_pic_empty_state_text: 'no friends invited yet',
       search_text: 'search friends',
       results: [],

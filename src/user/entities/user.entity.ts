@@ -57,7 +57,7 @@ export class User {
     default: null,
     type: 'int4',
   })
-  gender?: number;
+  gender?: GenderEnum;
 
   // gender_change_count -> 4 bytes
   @Column({
@@ -224,6 +224,41 @@ export class User {
   })
   invite_count: number;
 
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  share_count: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  share_count_inbox: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  user_flows: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  share_count_yaps: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
+  free_send_yap_directly_count: number;
+
   @Column({ nullable: true, default: null })
   is_demo_acc: boolean;
 
@@ -285,4 +320,10 @@ export class User {
 
   @Column({ nullable: true, default: null })
   last_reactivation_notification: Date;
+
+  @Column({ nullable: true, default: null })
+  last_our_user_drip_send_time: Date;
+
+  @Column({ nullable: true, default: null })
+  total_our_user_drip_count: number;
 }

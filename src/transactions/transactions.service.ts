@@ -106,6 +106,7 @@ export class TransactionsService {
       target_user_id,
       activity_id,
       selected_contact,
+      from_question_screen,
     } = createTransactionDto;
 
     let transactionId;
@@ -205,6 +206,7 @@ export class TransactionsService {
           user_id,
           amount,
           qq,
+          from_question_screen,
         );
         result['features'] =
           await this.userProductRelationsService.alotProducts(
