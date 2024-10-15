@@ -385,6 +385,12 @@ export class UserService {
 
     self_user['num_of_yaps'] = self_user['num_of_flames'];
 
+    const phone_numbers = {};
+
+    if (phone_numbers[self_user?.phone_number?.number]) {
+      self_user['from_waitlist'] = false;
+    }
+
     return self_user;
   }
 

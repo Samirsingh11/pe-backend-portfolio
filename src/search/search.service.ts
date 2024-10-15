@@ -753,7 +753,7 @@ VALUES
       });
     }
 
-    const genders = this.getGenderKeysDesc(user.gender, isCrossGender);
+    const genders = this.getGenderKeysDesc(user.gender);
 
     // const genders = [user.gender];
 
@@ -915,7 +915,7 @@ VALUES
             for (def user : doc['invited_users']) {
                 def userStr = user.toString();
                 if (scores.containsKey(userStr)) {
-                    total += scores.get(userStr) * 1.2;
+                    total += scores.get(userStr) * 2;
                 }
               }
             }
@@ -927,12 +927,12 @@ VALUES
               if(Math.random() < ${randomContactRandomProp}){
                 finalScore = 0;
               }else{
-                finalScore = Math.log(Math.log10(finalScore));
+                finalScore = Math.log10(finalScore);
                 finalScore = finalScore * Math.pow(maxDecay,lowPotentialNumbers[numberKey]);
               }
             }
 
-            finalScore = finalScore > 0 ? finalScore : 0; // TODO investigate this
+            finalScore = finalScore > 0 ? finalScore : 0;
             return finalScore;
               `,
               params: {
@@ -4629,7 +4629,7 @@ LIMIT
                   randomLowPotentialUserProbability ? `Math.random() * ` : ``
                 } Math.pow(maxDecay, lowPotentialUsersPower) : 1));
 
-                return customScore + genderBoost;
+                return Math.max(0.001,customScore + genderBoost);
                         `,
                   params: {
                     genderKeysDict: (() => {

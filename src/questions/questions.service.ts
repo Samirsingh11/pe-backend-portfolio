@@ -1381,7 +1381,6 @@ where
 
     const user = await this.userService.findSelfUser(user_id);
     excludeNumberIds.push(user.phone_number.id);
-    excludeUserIds.push(user.id);
 
     let optionIds = await this.getTopFourOptions(
       user_id,
@@ -1391,7 +1390,7 @@ where
       contactNumberIds.map((r) => r.number),
       user,
       excludeNumberIds,
-      excludeUserIds,
+      [], // will be filled automatically
       prevSuggestedUsers,
       nextRange,
       Math.floor(Math.random() * 2),
@@ -1439,7 +1438,7 @@ where
       );
       Object.keys(data.userIds).map((r) => {
         allUserIdToNumberIdMap[data.userIds[+r]] = +r;
-        excludeUserIds.push(data.userIds[+r]);
+        // excludeUserIds.push(data.userIds[+r]);
         response.options.push({
           id: null,
           referrer_id: data.userIds[+r],
@@ -2323,7 +2322,7 @@ where
           jwtDecoded.user_id,
           contactNumberIds.map((r) => r.number),
           user,
-          currentExcludeListsMap.user_ids,
+          [], // will be filled automatically
           allNumbersIds,
           prevSuggestedUsers,
           questionIdToTargetUserId,
@@ -2489,7 +2488,6 @@ where
     const excludeNumberList = [];
     const excludeUserList = [];
     excludeNumberList.push(user.phone_number.id);
-    excludeUserList.push(user.id);
 
     const userIdToNumberIdMap = {};
 
@@ -2577,7 +2575,7 @@ where
         );
         Object.keys(data.userIds).map((r) => {
           userIdToNumberIdMap[data.userIds[r]] = r;
-          excludeUserList.push(data.userIds[r]);
+          // excludeUserList.push(data.userIds[r]);
           options.push({
             id: null,
             referrer_id: data.userIds[r],
@@ -3004,10 +3002,11 @@ where
         contactNumberIds.map((r) => r.number),
         fromUserData,
         [to_user_id],
-        [to_user_id],
+        [to_user_id, from_user_id],
         [],
         0,
         0,
+        true,
       );
 
       optionIds = [
@@ -4084,10 +4083,10 @@ where
     }[]
   > {
     let oppoGender = false;
-    if (question_sub_type == 'crush') {
+    if (question_type == 'crush' || question_type == 'flirt') {
       oppoGender = true;
     }
-    let hardExcludeList = [user.phone_number.id];
+    let hardExcludeList = [user.phone_number.id]; // * only numbers
     //* exclude list should also have this
     const blockedUsers = await this.searchService.getDirectRelations(user_id, [
       RelationsStatusEnum.got_blocked,
@@ -4104,8 +4103,6 @@ where
       }
     });
 
-    exclude_user_ids.push(...blockedUsers);
-
     blockedUsers.map((r) => {
       if (exclude[r]) {
         hardExcludeList.push(exclude[r]);
@@ -4116,7 +4113,8 @@ where
       hardExcludeList.push(...exclude_number_list);
     }
 
-    // const fs = require('fs');
+    // basically exclude_number_list is present suggested users so kind of low potential
+    // exclude_user_ids is just user form of exclude_number_list
 
     let options = await this.getTopFourOptionsHandler(
       user_id,
@@ -4133,13 +4131,6 @@ where
       hardExcludeList,
       oppoGender,
     );
-
-    // fs.appendFileSync(
-    //   'options_data',
-    //   `\n\n\nshuffle: ${fromGetMoreOptions},\nhard_exclude_list:${hardExcludeList}\nexclude_list: ${exclude_number_list}\nlow_potential_users:${low_potential_user}\noptions:${JSON.stringify(
-    //     options,
-    //   )}`,
-    // );
 
     if (options.length < 4) {
       const last30MinTime =
@@ -4198,6 +4189,24 @@ where
         // );
       }
     }
+
+    // const fs = require('fs');
+    // fs.appendFileSync(
+    //   'options_data',
+    //   `\n\n***\n${JSON.stringify({
+    //     options,
+    //     is_new_user,
+    //     question_type,
+    //     question_sub_type,
+    //     contact_number_ids,
+    //     exclude_number_list,
+    //     exclude_user_ids,
+    //     low_potential_user,
+    //     shuffle_count,
+    //     question_idx,
+    //     fromGetMoreOptions,
+    //   })}\n***\n\n`,
+    // );
 
     return options;
   }
@@ -4292,7 +4301,7 @@ where
               low_potential_user,
               8,
               is_new_user,
-              undefined,
+              question_idx,
               hardExcludeList,
               oppoGender,
             )
@@ -4439,6 +4448,69 @@ where
     return options;
   }
 
+  async checkPersonalizedKeyIfNotCreate(
+    user_id: number,
+    category: string,
+    sub_category?: string,
+  ) {
+    const key = user_id + (sub_category ?? category);
+    const exists = await this.cacheHelperService.keyExists(key);
+
+    const elements = [];
+    const scores = [];
+    if (!exists) {
+      if (sub_category) {
+        const data = await this.questionsRepo.query(
+          `
+            select
+              u2u.to_pn_id,u2u.score
+            from
+              user2_user_data u2u
+              inner join question_sub_category qsc on qsc.id = u2u.question_subcategory_id
+              and qsc.val = $2
+            where
+              u2u.user_1_id = $1
+              and u2u.inactive is not true
+            `,
+          [user_id, sub_category],
+        );
+
+        if (data.length) {
+          data.map((r) => {
+            elements.push(r.to_pn_id);
+            scores.push(+r.score);
+          });
+        }
+      } else {
+        const data = await this.questionsRepo.query(
+          `
+        select
+          u2u.to_pn_id,u2u.score
+        from
+          user2_user_data u2u
+          inner join question_category qc on qc.id = u2u.question_category_id
+          and qc.val = $2
+        where
+          u2u.user_1_id = $1
+          and u2u.inactive is not true
+          `,
+          [user_id, category],
+        );
+
+        if (data.length) {
+          data.map((r) => {
+            elements.push(r.to_pn_id);
+            scores.push(+r.score);
+          });
+        }
+      }
+
+      if (elements.length) {
+        await this.cacheHelperService.zaddMainRedis(key, scores, elements);
+      }
+    }
+  }
+
   async getPersonalized(
     user_id: number,
     question_type: string,
@@ -4449,13 +4521,23 @@ where
     question_idx = 0,
     hardExcludeList = [],
   ) {
+    await this.checkPersonalizedKeyIfNotCreate(
+      user_id,
+      question_type,
+      question_subtype,
+    );
     let key = user_id + question_subtype;
     let total_items = await this.cacheHelperService.zcard(key);
 
     const fromButtomHalf = question_idx % 2 == 0 ? false : true;
     let start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
     let end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
-    // TODO: also from other suggested types ?? similar categories hai toh
+
+    if (total_items < 5) {
+      start = 0;
+      end = -1;
+    }
+    // TODO: also from other suggested types ?? similar categories hai toh (would work on idea eventually)
 
     let allNumberIds = (
       await this.cacheHelperService.zrange(key, start, end)
@@ -4463,17 +4545,11 @@ where
 
     allNumberIds = shuffle(allNumberIds);
 
-    // removed exclude list from here as lowpotential list already has lowpotential users in it
-    // waise bhi refresh drips options and new drips me hi kaam ayega, get more options users are excluded only
-    // toh same question me options repeat toh ni honge
-    lowPotentialNumbers = [...lowPotentialNumbers];
-
-    // removed excludeList as excluding potential users is not correct
     const intialResult = weightedRandomSelect(
       allNumberIds,
       lowPotentialNumbers,
-      hardExcludeList,
       [],
+      hardExcludeList,
       options,
       0.9,
       true,
@@ -4486,14 +4562,18 @@ where
     start = fromButtomHalf ? Math.floor(total_items / 2) : 0;
     end = fromButtomHalf ? -1 : Math.floor(total_items / 2);
     end = end == 0 ? -1 : end;
+
+    if (total_items < 5) {
+      start = 0;
+      end = -1;
+    }
+
     let categoriesIds = (
       await this.cacheHelperService.zrange(key, start, end, false)
     ).map((r) => +r);
 
     categoriesIds = shuffle(categoriesIds);
 
-    lowPotentialNumbers = [...lowPotentialNumbers];
-    // excluding from main category
     const mainCategoriesUsers = weightedRandomSelect(
       categoriesIds,
       lowPotentialNumbers,
@@ -4550,7 +4630,8 @@ where
     keys.push(defKey);
 
     // self gender first
-    const genders = this.getGenderKeysDesc(user.gender, oppoGender);
+    // because this is basically what from this gender people select in option which will be wrong
+    const genders = this.getGenderKeysDesc(user.gender);
 
     [
       // TODO: similar categories extenstions too
@@ -4619,9 +4700,10 @@ where
       return [];
     }
 
-    lowPotentialNumbers = [...lowPotentialNumbers];
     // excluding list so that user who have to be repeacted gets repeated
     excludeList = [];
+
+    lowPotentialNumbers = [...lowPotentialNumbers, ...excludeList];
 
     user ??= await this.userService.findSelfUser(user_id);
 
@@ -4737,15 +4819,17 @@ where
       ...hardExcludeList,
     );
 
+    excludeUserList = [];
+
     const hardExcludeDict = {};
-    hardExcludeList.map((r) => {
+    excludeNumberList.map((r) => {
       hardExcludeDict[r] = 1;
     });
     const hardExcludeUsers = [];
 
     let createRandomLength = total_items - funcResponse.length;
     const lowPotentialUserDict = await this.userService.getUserIdsFromNumberIds(
-      [...lowPotentialNumbers, ...hardExcludeList],
+      [...lowPotentialNumbers, ...excludeNumberList],
     );
     const lowPotentialNumbersFreq = {};
     lowPotentialNumbers.map((r) => {
@@ -4758,8 +4842,8 @@ where
     const lowPotentialUsers = [];
     Object.keys(lowPotentialUserDict).map((r) => {
       if (hardExcludeDict[r]) {
-        hardExcludeUsers.push(hardExcludeDict[r]);
-        excludeUserList.push(hardExcludeDict[r]);
+        hardExcludeUsers.push(lowPotentialUserDict[r]);
+        excludeUserList.push(lowPotentialUserDict[r]);
       } else {
         for (let j = 0; j < lowPotentialNumbersFreq[r]; j++) {
           lowPotentialUsers.push(lowPotentialUserDict[r]);
@@ -4832,7 +4916,7 @@ where
           user.curr_pol.grade_status.includes('grade')
             ? InstitutionTypeEnum.school
             : InstitutionTypeEnum.college,
-          undefined,
+          8,
           exclude_user_ids,
           lowPotentialUsers,
           gendersKeysDesc,
