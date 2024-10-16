@@ -51,7 +51,9 @@ export class CryptoMiddleware implements NestMiddleware {
     res.json = (body: any) => {
       if (res.statusCode >= 500) {
         globalLogger.error(
-          `ERROR LOG: ${req.body} ${JSON.stringify(req.body)}`,
+          `ERROR LOG: ${req.body} ${JSON.stringify(
+            req.body,
+          )} ,res body: ${JSON.stringify(body)}`,
         );
       }
       if (typeof body === 'object' && body !== null) {
