@@ -11,14 +11,24 @@ import { HeadersKeyEnum } from '../auth/enums/auth.enum';
 import { jwtDecode } from 'jwt-decode';
 import { globalLogger } from '../app.module';
 import { LoggerMiddleware } from './logger_middleware';
+import { configService } from '../utils/config_service.util';
+import { Logger, LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib';
+import { classToPlain } from 'class-transformer';
 
 @Injectable()
 export class CryptoMiddleware implements NestMiddleware {
+  private logger: Logger;
   constructor(
     @Inject(KeyVaultService) private readonly keyVaultService: KeyVaultService,
-  ) {}
+    @Inject(LoggerFactoryIoCAnchor) private loggerFactory: LoggerFactory,
+  ) {
+    this.logger = this.loggerFactory.generate({
+      issuerFilename: __filename,
+    });
+  }
 
   async use(req: Request, res: Response, next: NextFunction) {
+    const requestStart = Date.now();
     const exemptRoutes = ['/rs'];
     // console.log(`handling enc/desc: ${req.path}`);
 
@@ -49,13 +59,22 @@ export class CryptoMiddleware implements NestMiddleware {
     const originalJson = res.json.bind(res);
 
     res.json = (body: any) => {
-      if (res.statusCode >= 500) {
-        globalLogger.error(
-          `ERROR LOG: ${req.body} ${JSON.stringify(
-            req.body,
-          )} ,res body: ${JSON.stringify(body)}`,
-        );
-      }
+      // log response
+      const responseLog = this.createResponseLog(
+        req,
+        res.statusCode,
+        requestStart,
+        this.sanitizeUser(req.user),
+        body,
+      );
+      if (!req.originalUrl.includes('events')) this.logResponse(responseLog);
+      // if (res.statusCode >= 500) {
+      //   globalLogger.error(
+      //     `ERROR LOG: ${req.body} ${JSON.stringify(
+      //       req.body,
+      //     )} ,res body: ${JSON.stringify(body)}`,
+      //   );
+      // }
       if (typeof body === 'object' && body !== null) {
         const auth = req.get('authorization')?.replace('Bearer', '').trim();
         if (auth) tokenInfo = jwtDecode(auth);
@@ -70,7 +89,9 @@ export class CryptoMiddleware implements NestMiddleware {
           .then((encryptedBody) => {
             res.setHeader('ct', endTime.getTime());
 
-            originalJson({ encryptedData: encryptedBody });
+            originalJson({
+              encryptedData: encryptedBody,
+            });
           })
           .catch((error) => {
             res.setHeader('rs', 'true');
@@ -84,5 +105,74 @@ export class CryptoMiddleware implements NestMiddleware {
     };
 
     next();
+  }
+
+  private sanitizeUser(user: any) {
+    if (user && user['user']) {
+      const sanitizedUser = { ...user };
+      sanitizedUser['user'] = { ...sanitizedUser['user'] };
+      sanitizedUser['user']['hashed'] = sanitizedUser.user.access_token;
+      delete sanitizedUser['user']['access_token'];
+      return classToPlain(sanitizedUser);
+    }
+    return {};
+  }
+
+  private createResponseLog(
+    req: Request,
+    statusCode: number,
+    requestStart: number,
+    user: any,
+    responseBody: any,
+  ) {
+    const isProd = configService.getValue('ENV') == 'prod';
+    const originalIp =
+      req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const userAgent = req.headers['user-agent'];
+    const data = {
+      type: process.env.ENV,
+      method: req.method,
+      originalUrl: req.originalUrl,
+      originalIp,
+      userAgent,
+      statusCode: statusCode,
+      resp_time: `${Date.now() - requestStart}ms`,
+      request: {
+        headers: req.headers,
+        query: req.query,
+        param: req.params,
+        body: req.body ? JSON.stringify(req.body).substring(0, 1000) : '',
+        user: user,
+      },
+      response: {
+        body: responseBody,
+      },
+    };
+
+    if (isProd) {
+      delete data.request;
+      delete data.request;
+    }
+
+    return data;
+  }
+
+  private parseBody(body: string) {
+    try {
+      return JSON.parse(body);
+    } catch (e) {
+      return body;
+    }
+  }
+
+  private logResponse(responseLog: any) {
+    const { statusCode } = responseLog;
+    if (statusCode >= 200 && statusCode < 300) {
+      this.logger.info(responseLog);
+    } else if (statusCode >= 400 && statusCode < 500) {
+      this.logger.warn(responseLog);
+    } else if (statusCode >= 500) {
+      this.logger.error(responseLog);
+    }
   }
 }

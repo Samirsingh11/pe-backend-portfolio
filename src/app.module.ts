@@ -179,7 +179,7 @@ export class AppModule implements NestModule, OnModuleInit {
   }
 
   configure(consumer: MiddlewareConsumer) {
-    consumer.apply(CryptoMiddleware, LoggerMiddleware).forRoutes('*');
+    consumer.apply(CryptoMiddleware).forRoutes('*');
   }
 
   private logger = this.loggerFactory.generate({
