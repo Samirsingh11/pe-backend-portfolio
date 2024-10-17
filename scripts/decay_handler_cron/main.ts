@@ -141,7 +141,16 @@ class App {
     private esClient: ElasticsearchClient,
   ) {}
 
+  logMemoryUsage = () => {
+    const used = process.memoryUsage();
+    console.log(`Memory usage: ${(used.heapUsed / 1024 / 1024).toFixed(2)} MB`);
+  };
+
   async start() {
+    this.logMemoryUsage();
+
+    // Your main application code here
+
     // no set for it
     const set = 'decay_cron';
     const randomSufffix = Math.random();
@@ -150,6 +159,7 @@ class App {
 
     console.log(`Application starting ${this.appName}...`);
     await this.pickedEvent();
+    this.logMemoryUsage();
   }
 
   async healthCheck() {
@@ -179,6 +189,7 @@ class App {
     const interval = decayCronInterval;
     const intervalInHoursFormat = interval / (60 * 1000) / 60;
     while (toRun) {
+      this.logMemoryUsage();
       lastRunTime = new Date();
       await this.healthCheck();
 
