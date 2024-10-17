@@ -798,19 +798,22 @@ class App {
         //   'power_user_cron_data',
         //   JSON.stringify({ pendingKeys }) + '\n\n',
         // );
-        for (let j = 0; j < pendingKeys.length; j++) {
-          const key = pendingKeys[i];
-          Object.keys(numberIdToCategoryDict[data.for_pn_id]?.[key] ?? {}).map(
-            (r) => {
-              esBulkOperations.push({
-                delete: {
-                  _index: ElasticSearchEnumValues.special_user_scores_idx,
-                  _id: numberIdToCategoryDict[data.for_pn_id]?.[key]?.[r],
-                },
-              });
+        pendingKeys.map((r) => {
+          esBulkOperations.push({
+            delete: {
+              _index: ElasticSearchEnumValues.special_user_scores_idx,
+              _id: numberIdToCategoryDict[data.for_pn_id][r],
             },
-          );
-        }
+          });
+        });
+        // for (let j = 0; j < pendingKeys.length; j++) {
+        //   const key = pendingKeys[i];
+        //   Object.keys(numberIdToCategoryDict[data.for_pn_id]?.[key] ?? {}).map(
+        //     (r) => {
+
+        //     },
+        //   );
+        // }
       }
 
       if (esBulkOperations?.length) {
@@ -820,8 +823,8 @@ class App {
         );
         // console.log({ response });
         // fs.appendFileSync(
-        //   'power_user_cron_data',
-        //   JSON.stringify({ esResponse: response }) + '\n\n',
+        // 'power_user_cron_data',
+        // JSON.stringify({ esResponse: response }) + '\n\n',
         // );
       }
 
