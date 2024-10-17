@@ -118,6 +118,47 @@ export class CryptoMiddleware implements NestMiddleware {
     return {};
   }
 
+  sizeInKB = (obj) => Buffer.from(JSON.stringify(obj)).length / 1024;
+
+  limitDataSize = (data, maxSizeKB = 255) => {
+    let result = { ...data };
+    let currentSize = this.sizeInKB(result);
+
+    if (currentSize <= maxSizeKB) {
+      return result;
+    }
+
+    if (result.response && result.response.body) {
+      const responseBodyString = JSON.stringify(result.response.body);
+      const excessKB = currentSize - maxSizeKB;
+      const excessBytes = excessKB * 1024;
+
+      const charsToRemove =
+        Math.ceil(
+          excessBytes *
+            (responseBodyString.length /
+              Buffer.from(responseBodyString).length),
+        ) + 5;
+
+      if (charsToRemove < responseBodyString.length) {
+        const trimmedString =
+          responseBodyString.slice(0, -charsToRemove) + '"..."';
+        result.response.body = JSON.parse(trimmedString);
+      } else {
+        result.response.body = 'Response body too large to include';
+      }
+
+      currentSize = this.sizeInKB(result);
+
+      if (currentSize > maxSizeKB) {
+        delete result.request.body;
+        delete result.request.headers;
+      }
+    }
+
+    return result;
+  };
+
   private createResponseLog(
     req: Request,
     statusCode: number,
@@ -149,12 +190,7 @@ export class CryptoMiddleware implements NestMiddleware {
       },
     };
 
-    if (isProd) {
-      delete data.request;
-      delete data.request;
-    }
-
-    return data;
+    return this.limitDataSize(data);
   }
 
   private parseBody(body: string) {

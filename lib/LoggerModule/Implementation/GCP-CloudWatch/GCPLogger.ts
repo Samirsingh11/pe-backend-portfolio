@@ -6,28 +6,40 @@ export class GCPLogger implements Logger {
   error(message: LoggerMessage, metadata?: LoggerMetadata): void {
     this.winstonLogger.error(
       this.formatMessage(message),
-      this.formatMetadata(metadata),
+      this.formatMetadata({
+        ...metadata,
+        ...(typeof message === 'object' ? message : {}),
+      }),
     );
   }
 
   warn(message: LoggerMessage, metadata?: LoggerMetadata): void {
     this.winstonLogger.warn(
       this.formatMessage(message),
-      this.formatMetadata(metadata),
+      this.formatMetadata({
+        ...metadata,
+        ...(typeof message === 'object' ? message : {}),
+      }),
     );
   }
 
   info(message: LoggerMessage, metadata?: LoggerMetadata): void {
     this.winstonLogger.info(
       this.formatMessage(message),
-      this.formatMetadata(metadata),
+      this.formatMetadata({
+        ...metadata,
+        ...(typeof message === 'object' ? message : {}),
+      }),
     );
   }
 
   debug(message: LoggerMessage, metadata?: LoggerMetadata): void {
     this.winstonLogger.debug(
       this.formatMessage(message),
-      this.formatMetadata(metadata),
+      this.formatMetadata({
+        ...metadata,
+        ...(typeof message === 'object' ? message : {}),
+      }),
     );
   }
 
@@ -51,7 +63,7 @@ export class GCPLogger implements Logger {
 
   private formatMessage(message: LoggerMessage): LoggerMessage {
     if (message instanceof Object) {
-      message = 'error_details: ' + JSON.stringify(message);
+      message = JSON.stringify(message);
     }
     return message;
   }
