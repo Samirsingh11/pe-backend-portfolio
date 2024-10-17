@@ -729,6 +729,7 @@ VALUES
       insti_type: any;
     },
     isCrossGender = false,
+    oppGenderOverride = false,
   ) {
     let result: { [key: string]: number } = {};
 
@@ -753,7 +754,7 @@ VALUES
       });
     }
 
-    const genders = this.getGenderKeysDesc(user.gender);
+    const genders = this.getGenderKeysDesc(user.gender, oppGenderOverride);
 
     // const genders = [user.gender];
 
@@ -1435,7 +1436,7 @@ VALUES
                 Map genderScoreMap = params.genderKeysWithScore;
 
                 def genderKey = doc['gender'].value;
-                genderScore = 0.1;
+                def genderScore = 0.1;
                 if(genderKey != null && genderScoreMap.containsKey(genderKey)){
                   genderScore = genderScoreMap[genderKey];
                 }
@@ -3864,11 +3865,18 @@ LIMIT
     myData: {
       insti_id: number;
       grade_status: string;
+      type: string;
+      gender: string;
     },
   ) {
+    const toExcludeDict = {};
+
+    [...exclude_ids, ...relations, user_id].map((r) => {
+      toExcludeDict[r] = 1;
+    });
     const result_ids = [];
     // their friends
-    const result = await this.elasticsearchService.search({
+    const theirFriendsQuery = {
       index: ElasticSearchEnumValues.relations_idx,
       query: {
         bool: {
@@ -3889,34 +3897,36 @@ LIMIT
               },
             },
           ],
-          must_not: [
-            {
-              nested: {
-                path: 'friends',
-                query: {
-                  terms: {
-                    'friends.friend_id': [
-                      ...relations,
-                      ...exclude_ids,
-                      user_id,
-                    ],
-                  },
-                },
-              },
-            },
-          ],
         },
       },
-    });
+    };
+    const result = await this.elasticsearchService.search(theirFriendsQuery);
 
     const theirFriends = [];
-    result.hits.hits[0]?._source?.['friends']?.map((r) =>
-      theirFriends.push(r.friend_id),
-    );
+    result.hits.hits[0]?._source?.['friends']?.map((r) => {
+      theirFriends.push(r.friend_id);
+    });
 
     // same insti users
     if (theirFriends.length) {
-      const sameInstiResult = await this.elasticsearchService.search({
+      const oppUserGender = (
+        await this.userRepo.query(
+          `select um.gender from user_master um where um.id=$1`,
+          [other_user_id],
+        )
+      )[0]?.gender;
+      const orderedGrade = this.createGradeGenderDistanceObjs({
+        gender: oppUserGender,
+        grade_status: myData.grade_status,
+        insti_type: myData.type,
+      });
+      const gradeToScore = {};
+      Object.keys(orderedGrade).map((r) => {
+        if (gradeToScore[r] == null) {
+          gradeToScore[r] = orderedGrade[r];
+        }
+      });
+      const sameInstiQuery = {
         index: ElasticSearchEnumValues.user_idx,
         _source: ['id'],
         size: feed_per_call,
@@ -3943,25 +3953,47 @@ LIMIT
             ],
           },
         },
-      });
+        sort: [
+          {
+            _script: {
+              type: 'number',
+              script: {
+                lang: 'painless',
+                source: `
+                  Map gradeToScore = params.gradeToScore;
+                  def gradeKey = doc['grade'].value;
+                  def genderKey = doc['gender'].value;
+                  def boostKey = gradeKey + '_' + genderKey;
+                  def boostScore = gradeToScore.containsKey(boostKey) ? gradeToScore.get(boostKey) : 1;
+                  return boostScore + Math.random();
+                `,
+                params: {
+                  gradeToScore: gradeToScore,
+                },
+              },
+              order: 'desc',
+            },
+          },
+        ],
+      };
+      // const fs = require('fs');
+      // fs.writeFileSync('asfbasfaskh', JSON.stringify(sameInstiQuery));
+      const sameInstiResult = await this.elasticsearchService.search(
+        sameInstiQuery,
+      );
 
       sameInstiResult.hits.hits.map((r) => {
         result_ids.push(r._source['id']);
       });
 
       // uske dost jo mere dost ke dost hai mere ni
-      if (result_ids.length - feed_per_call) {
+      if (feed_per_call - result_ids.length) {
         const friendOfMyFriends = await this.elasticsearchService.search({
           index: ElasticSearchEnumValues.relations_idx,
           _source: ['id'],
           size: feed_per_call - result_ids.length,
           query: {
             bool: {
-              must_not: {
-                terms: {
-                  friend_id: [...exclude_ids, ...relations, user_id],
-                },
-              },
               must: [
                 {
                   terms: {
@@ -3999,7 +4031,9 @@ LIMIT
           },
         });
         friendOfMyFriends.hits.hits.map((r) => {
-          result_ids.push(r._source['id']);
+          if (toExcludeDict[r._source['id']] == null) {
+            result_ids.push(r._source['id']);
+          }
         });
       }
     }
@@ -4113,8 +4147,6 @@ LIMIT
           },
         },
       };
-      // const fs = require('fs');
-      // fs.writeFileSync('asfhashfas', JSON.stringify(body));
       const contactNotOnApp = await this.elasticsearchService.search(body);
 
       contactNotOnApp.hits.hits.map((r) => {
@@ -4141,10 +4173,13 @@ LIMIT
           `
       select
         pol.institution_id as insti_id,
-        pol.grade_status
+        pol.grade_status,
+        ii.type,
+        um.gender
       from
         user_master um
         inner join phase_of_life pol on pol.id = um.curr_pol_id
+        inner join institution ii on ii.id=pol.institution_id
       where
         um.id = $1
       `,
