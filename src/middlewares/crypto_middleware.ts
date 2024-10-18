@@ -14,6 +14,7 @@ import { LoggerMiddleware } from './logger_middleware';
 import { configService } from '../utils/config_service.util';
 import { Logger, LoggerFactory, LoggerFactoryIoCAnchor } from '../../lib';
 import { classToPlain } from 'class-transformer';
+import { CustomJwtStrategyVerifier } from '../utils/customJwtVerify.util';
 
 @Injectable()
 export class CryptoMiddleware implements NestMiddleware {
@@ -77,26 +78,34 @@ export class CryptoMiddleware implements NestMiddleware {
       // }
       if (typeof body === 'object' && body !== null) {
         const auth = req.get('authorization')?.replace('Bearer', '').trim();
-        if (auth) tokenInfo = jwtDecode(auth);
-        const endTime = new Date();
-        this.keyVaultService
-          .encryptAes(
-            JSON.stringify(body),
-            tokenInfo?.user_id,
-            req.headers[HeadersKeyEnum.DEVICEID] as string,
-            endTime,
-          )
-          .then((encryptedBody) => {
-            res.setHeader('ct', endTime.getTime());
+        try {
+          if (auth) tokenInfo = CustomJwtStrategyVerifier(auth);
 
-            originalJson({
-              encryptedData: encryptedBody,
+          const endTime = new Date();
+          this.keyVaultService
+            .encryptAes(
+              JSON.stringify(body),
+              tokenInfo?.user_id,
+              req.headers[HeadersKeyEnum.DEVICEID] as string,
+              endTime,
+            )
+            .then((encryptedBody) => {
+              res.setHeader('ct', endTime.getTime());
+
+              originalJson({
+                encryptedData: encryptedBody,
+              });
+            })
+            .catch((error) => {
+              console.log({ error });
+              res.setHeader('rs', 'true');
+              originalJson({});
             });
-          })
-          .catch((error) => {
-            res.setHeader('rs', 'true');
-            originalJson(body);
-          });
+        } catch (e) {
+          console.log({ e });
+          res.setHeader('rs', 'true');
+          originalJson({});
+        }
 
         return res;
       } else {

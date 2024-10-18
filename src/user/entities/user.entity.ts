@@ -250,6 +250,13 @@ export class User {
     default: null,
     transformer: new NullNumberOrmHandler(),
   })
+  question_flow: number;
+
+  @Column({
+    nullable: true,
+    default: null,
+    transformer: new NullNumberOrmHandler(),
+  })
   share_count_yaps: number;
 
   @Column({

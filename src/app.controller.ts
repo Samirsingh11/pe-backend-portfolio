@@ -72,6 +72,24 @@ export class AppController {
 
     const overrideConstants = {};
 
+    if (user_id != null) {
+      const response = (
+        await this.keyVaultRepo.query(
+          `
+        UPDATE
+          user_master
+        set
+          question_flow = COALESCE(user_master.question_flow, $2)
+        where
+          id = $1 RETURNING user_master.question_flow
+        `,
+          [user_id, Math.floor(Math.random() * 3)],
+        )
+      )?.[0]?.[0];
+
+      defaultConstants.questionFlow = +response?.['question_flow'];
+    }
+
     if (device_id) {
       const data = await this.keyVaultRepo.query(
         `
@@ -93,8 +111,6 @@ export class AppController {
           '';
       }
     }
-
-    defaultConstants.questionFlow = Math.floor(Math.random() * 3);
 
     return { ...defaultConstants, ...overrideConstants };
   }
