@@ -391,6 +391,13 @@ export class UserService {
       self_user['from_waitlist'] = false;
     }
 
+    if (
+      self_user.phone_number.number[0] == '1' &&
+      self_user.phone_number.number[0] != '3'
+    ) {
+      self_user['user_flows'] = 0;
+    }
+
     return self_user;
   }
 
