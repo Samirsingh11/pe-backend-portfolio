@@ -48,8 +48,8 @@ export function weightedRandomSelect(
     ) {
       selectedList = filteredHighPriorityList;
     } else if (
-      randomChoice >= fromMainListProb &&
-      filteredLowPriorityList.length > 0 &&
+      (randomChoice >= fromMainListProb &&
+        filteredLowPriorityList.length > 0) ||
       (takeFromLowPriorityIfMainListExhausted
         ? filteredMainList.length === 0
         : true)

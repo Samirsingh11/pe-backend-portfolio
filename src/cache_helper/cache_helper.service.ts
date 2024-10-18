@@ -27,6 +27,8 @@ export enum eventDataListenerNameEnum {
   device_local_events = 'device_local_events',
   new_yaps = 'new_yaps',
   gift_processor = 'gift_processor',
+  new_user_joined_drips_cron = 'new_user_joined_drips_cron',
+  drips_event_processed = 'drips_event_processed',
 }
 
 export enum UserLifeCycleEvents {
@@ -42,6 +44,18 @@ export interface NewUserEventData {
   from_gender: number;
   institution_id: number;
   event_type: UserLifeCycleEvents;
+}
+
+export interface dripSendEventInterface {
+  send_time: Date;
+  user_signup_interval: number;
+  question_ids: number[];
+  institution_id?: number;
+  grade?: string;
+  user_ids: number[];
+  from_yap_acc?: boolean;
+  from_user_id_respective_insti: number[];
+  randomly_from_ids: number[];
 }
 
 interface giftProcessorInterface {
@@ -158,6 +172,8 @@ type EventDataMapping = {
     ? CreateContactsInterface
     : K extends eventDataListenerNameEnum.gift_processor
     ? giftProcessorInterface
+    : K extends eventDataListenerNameEnum.drips_event_processed
+    ? dripSendEventInterface
     : never;
 };
 
@@ -578,5 +594,9 @@ export class CacheHelperService implements OnModuleInit {
     const lastPageScore = +lastPageData?.[1];
 
     return { lastPage, lastPageScore };
+  }
+
+  runThroughReditClient() {
+    return this.cacheManager;
   }
 }

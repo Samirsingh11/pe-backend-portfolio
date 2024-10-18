@@ -926,7 +926,7 @@ VALUES
             String numberKey = doc['number'].value.toString();
             if (lowPotentialNumbers.containsKey(numberKey)) {
               if(Math.random() < ${randomContactRandomProp}){
-                finalScore = 0;
+                finalScore = Math.random() * 0.1 * finalScore;
               }else{
                 finalScore = Math.log10(finalScore);
                 finalScore = finalScore * Math.pow(maxDecay,lowPotentialNumbers[numberKey]);
@@ -1357,6 +1357,7 @@ VALUES
     let mustNot = {};
 
     if (exclude_list.length) {
+      // FIX remove these people from id
       mustNot['must_not'] = [{ terms: { 'friends.friend_id': exclude_list } }];
     }
 
@@ -1420,8 +1421,10 @@ VALUES
         (r) => r?._source?.friend_id,
       ) || [];
 
+    friends = shuffle(friends);
+
     if (genderKeys.length) {
-      const weightedResult = await this.elasticsearchService.search({
+      const body = {
         index: ElasticSearchEnumValues.user_idx,
         _source: ['id'],
         query: {
@@ -1441,7 +1444,7 @@ VALUES
                   genderScore = genderScoreMap[genderKey];
                 }
 
-                return genderScore;
+                return genderScore + Math.random();
               `,
               params: {
                 genderKeysWithScore: (() => {
@@ -1456,7 +1459,11 @@ VALUES
             },
           },
         },
-      });
+      };
+
+      // const fs = require('fs');
+      // fs.writeFileSync('asfjasfnjsaf', JSON.stringify(body));
+      const weightedResult = await this.elasticsearchService.search();
 
       friends = [];
       weightedResult.hits.hits.map((r) => {
@@ -1465,7 +1472,7 @@ VALUES
     }
 
     friends = weightedRandomSelect(
-      friends,
+      friends.map((r) => +r),
       lowPotentialUsers,
       [],
       [],
@@ -4813,8 +4820,8 @@ LIMIT
 
 
               if(isLowPotentialUser == true && Math.random() < ${schoolUserRandomProp}){
-                finalScore = 0;
-                genderScore = 0;
+                finalScore = Math.random() * 0.1 * finalScore;
+                genderScore = Math.random() * 0.1 * genderScore;
               }
 
               return finalScore + genderScore;
@@ -4859,7 +4866,7 @@ LIMIT
       // const fs = require('fs');
       // fs.writeFileSync('asdkbasafsfjabkkabfs', JSON.stringify(body));
       const esResult = await this.elasticsearchService.search({
-        min_score: SchoolUsersWithNearestNeighboursMinScoreLowPotentialUser,
+        min_score: 0,
         ...body,
       });
       let ids = esResult.hits.hits.map((r) => r._source['id'] as number);

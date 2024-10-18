@@ -23,6 +23,7 @@ import {
 } from './enums/questions.enum';
 import {
   CacheHelperService,
+  dripSendEventInterface,
   eventDataListenerNameEnum,
   OptionsPickedEventData,
 } from '../cache_helper/cache_helper.service';
@@ -60,6 +61,7 @@ import { UserProductRelationsService } from '../user_product_relations/user_prod
 import { configService } from '../utils/config_service.util';
 import { emojiToUrl } from '../utils/emoji_to_unicode.util';
 import { globalLogger } from '../app.module';
+import { randomRangeSleep } from '../utils/sleep.util';
 
 const randomTypeDataTtl = 24 * 60 * 60 * 1000;
 
@@ -2947,6 +2949,202 @@ where
     }
   }
 
+  async sendYapEventTrigger() {
+    const set = eventDataListenerNameEnum.drips_event_processed;
+    const randomSufffix = Math.random();
+
+    const appName = set + randomSufffix;
+    const mainForRedis = set;
+
+    const lastItem = (
+      await this.cacheHelperService
+        .runThroughReditClient()
+        .zrange(appName, 0, new Date().getTime() - 10, 'BYSCORE')
+    )[0];
+
+    if (lastItem) {
+      const singleDataKey = mainForRedis + lastItem + 'data';
+
+      const eventData: dripSendEventInterface = JSON.parse(
+        await this.cacheHelperService.redisFetch(singleDataKey),
+      );
+
+      let conditions = [];
+
+      if (eventData) {
+        if (eventData.user_signup_interval) {
+          conditions.push(
+            `now() - um.creation_datetime > interval '${eventData.user_signup_interval} seconds'`,
+          );
+        }
+
+        if (eventData.institution_id) {
+          conditions.push(`pol.institution_id='${eventData.institution_id}'`);
+        }
+
+        if (eventData.grade) {
+          conditions.push(`pol.grade_status='${eventData.grade}'`);
+        }
+
+        if (eventData.user_ids) {
+          conditions.push(
+            `  um.id In (${eventData.user_ids.map((r) => `'${r}'`)})`,
+          );
+        }
+
+        const users = await this.questionsRepo.query(`
+        select
+          um.id
+        from
+          user_master um
+            inner join phase_of_life pol on pol.id=um.curr_pol_id
+        where
+        (um.last_our_user_drip_send_time is null OR now() - um.last_our_user_drip_send_time > interval '12 hours')
+        ${conditions?.length ? `and ${conditions.join(' and ')}` : ''}
+        `);
+
+        let promises = [];
+        let batches = 50;
+
+        for (let i = 0; i < users.length; i++) {
+          const user_id = users[i].id;
+          const randomQuestionId = eventData.question_ids?.length
+            ? eventData.question_ids[
+                Math.floor(Math.random() * (eventData.question_ids.length - 1))
+              ]
+            : null;
+
+          promises.push(
+            this.sendYapUserHandler(
+              user_id,
+              eventData.from_yap_acc,
+              randomQuestionId,
+            ),
+          );
+
+          if (i % batches == 0 || i == users.length - 1) {
+            await Promise.all(promises);
+            promises = [];
+          }
+        }
+
+        if (promises.length) {
+          await Promise.allSettled(promises);
+          promises = [];
+        }
+      }
+    }
+  }
+
+  async sendYapNewUsersCron() {
+    const interval = 15 * 1000;
+    while (true) {
+      const usersToSend = await this.questionsRepo.query(`
+               SELECT
+                  um.id,
+                  um.total_from_our_id_yap_sent
+                FROM
+                  user_master um
+                  left join user_detailed_data udd on udd.user_id=um.id
+                WHERE
+                  (
+                    um.last_our_user_drip_send_time IS NULL
+                    OR (
+                      now() - um.last_our_user_drip_send_time > INTERVAL '3 hours'
+                      AND (EXTRACT(
+                        HOUR
+                        FROM
+                          (now() AT TIME ZONE 'America/Los_Angeles')
+                      ) BETWEEN 7 AND 22 OR now() - udd.last_active_time < interval '30 minutes')
+                    )
+                  )
+                  AND (
+                    um.total_from_our_id_yap_sent IS NULL
+                    OR um.total_from_our_id_yap_sent < 2
+                  )
+        `);
+
+      let promises = [];
+
+      let batches = 2;
+
+      for (let i = 0; i < usersToSend.length; i++) {
+        const user_id = usersToSend[i].id;
+        const fromOurIdSent = usersToSend[i].total_from_our_id_yap_sent;
+
+        promises.push(this.sendYapUserHandler(user_id, fromOurIdSent == null));
+
+        if ((i > 0 && i % batches == 0) || i == usersToSend.length - 1) {
+          console.log(`processing data: ${i}`);
+          await Promise.all(promises);
+          promises = [];
+          console.log(`processed data: ${i}`);
+        }
+      }
+
+      if (promises.length) {
+        await Promise.all(promises);
+        promises = [];
+      }
+
+      await randomRangeSleep(interval, interval);
+    }
+  }
+
+  async sendYapUserHandler(
+    user_id: number,
+    fromYapAcc = false,
+    question_id?: number,
+  ) {
+    await this.questionsRepo.manager.transaction(async (qq) => {
+      const botId = fromYapAcc
+        ? 140
+        : await qq.query(
+            `
+      select
+        bots.id
+      from
+        user_master bots
+        inner join phase_of_life pol on pol.id = bots.curr_pol_id
+        and pol.institution_id = (
+          select
+            pol.institution_id
+          from
+            user_master um
+            inner join phase_of_life pol on pol.id = um.curr_pol_id
+          where
+            um.id = $1
+        )
+          
+        order by random()
+        limit 1
+      `,
+            [user_id],
+          );
+
+      question_id ??= (
+        await qq.query(`
+          select qq.id from question qq inner join question_category qc on qc.val='general' order by random() limit 1;
+        `)
+      )[0]?.id;
+
+      await this.sendYapDirectly(
+        botId,
+        user_id,
+        question_id,
+        qq,
+        false,
+        undefined,
+        undefined,
+        fromYapAcc,
+      );
+      await qq.query(
+        `UPDATE user_master set total_from_our_id_yap_sent=COALESCE(user_master.total_from_our_id_yap_sent,0) + 1,last_went_to_send_directly_yap_time=now() where id=$1`,
+        [user_id],
+      );
+    });
+  }
+
   async sendYapDirectly(
     from_user_id: number,
     to_user_id: number,
@@ -2955,6 +3153,7 @@ where
     sendNotifToFromUser = false,
     activity_id?: number,
     is_contact?: boolean,
+    is_revealed?: boolean,
   ) {
     const toUserData = is_contact
       ? null
@@ -3135,10 +3334,12 @@ where
         selection_time,
         question_id,
         attempter_user_id,
-        creation_datetime
+        creation_datetime ${is_revealed ? ', name_revealed' : ''}
       )
     VALUES
-      ($1, $2::timestamp, $3, $4, $2::timestamp) RETURNING id
+      ($1, $2::timestamp, $3, $4, $2::timestamp ${
+        is_revealed ? ', true' : ''
+      }) RETURNING id
   ),
   insert_opts as (
     INSERT INTO
@@ -3256,7 +3457,6 @@ where
             from_user_id,
             true,
           );
-        let contact_id = contactData[to_user_id].ci_id;
         if (sendNotifToFromUser) {
           if (is_contact) {
             result.other_user_first_name = contactData[to_user_id]?.name;
@@ -4082,6 +4282,9 @@ where
       from_permanent_chances?: boolean;
     }[]
   > {
+    exclude_number_list = exclude_number_list.map((r) => +r);
+    exclude_user_ids = exclude_user_ids.map((r) => +r);
+    low_potential_user = low_potential_user.map((r) => +r);
     let oppoGender = false;
     if (question_type == 'crush' || question_type == 'flirt') {
       oppoGender = true;
@@ -4307,6 +4510,55 @@ where
             )
           : [],
       ]);
+
+    // let personalizedData = await this.getPersonalized(
+    //   user_id,
+    //   question_type,
+    //   question_sub_type,
+    //   8,
+    //   exclude_number_list,
+    //   low_potential_user,
+    //   question_idx,
+    //   hardExcludeList,
+    // );
+    // let globalData = await this.getGlobal(
+    //   user_id,
+    //   question_type,
+    //   question_sub_type,
+    //   contact_number_ids,
+    //   8,
+    //   exclude_number_list,
+    //   low_potential_user,
+    //   user,
+    //   hardExcludeList,
+    //   is_new_user,
+    //   oppoGender,
+    // );
+    // let specialPeople = await this.getSpecialUsers(
+    //   user_id,
+    //   question_sub_type,
+    //   contact_number_ids,
+    //   user,
+    //   exclude_number_list,
+    //   low_potential_user,
+    //   8,
+    //   hardExcludeList,
+    //   oppoGender,
+    // );
+    // let randomOrNewData = await this.getNewRandomPeople(
+    //   user_id,
+    //   question_sub_type,
+    //   contact_number_ids,
+    //   user,
+    //   exclude_number_list,
+    //   exclude_user_ids,
+    //   low_potential_user,
+    //   8,
+    //   is_new_user,
+    //   question_idx,
+    //   hardExcludeList,
+    //   oppoGender,
+    // );
 
     const userDict = {};
 
@@ -4547,7 +4799,7 @@ where
 
     const intialResult = weightedRandomSelect(
       allNumberIds,
-      lowPotentialNumbers,
+      [...lowPotentialNumbers, ...exclude_list],
       [],
       hardExcludeList,
       options,
@@ -4574,6 +4826,7 @@ where
 
     categoriesIds = shuffle(categoriesIds);
 
+    // TODO check which user get into this
     const mainCategoriesUsers = weightedRandomSelect(
       categoriesIds,
       lowPotentialNumbers,
@@ -4700,10 +4953,10 @@ where
       return [];
     }
 
+    lowPotentialNumbers = [...lowPotentialNumbers, ...excludeList];
+
     // excluding list so that user who have to be repeacted gets repeated
     excludeList = [];
-
-    lowPotentialNumbers = [...lowPotentialNumbers, ...excludeList];
 
     user ??= await this.userService.findSelfUser(user_id);
 
@@ -4816,20 +5069,25 @@ where
 
     excludeNumberList.push(
       ...funcResponse.map((r) => r.number_id),
-      ...hardExcludeList,
+      // ...hardExcludeList,
     );
 
     excludeUserList = [];
 
-    const hardExcludeDict = {};
+    const excludeNumbersDict = {};
     excludeNumberList.map((r) => {
+      excludeNumbersDict[r] = 1;
+    });
+
+    const hardExcludeDict = {};
+    hardExcludeList.map((r) => {
       hardExcludeDict[r] = 1;
     });
     const hardExcludeUsers = [];
 
     let createRandomLength = total_items - funcResponse.length;
     const lowPotentialUserDict = await this.userService.getUserIdsFromNumberIds(
-      [...lowPotentialNumbers, ...excludeNumberList],
+      [...lowPotentialNumbers, ...excludeNumberList, ...hardExcludeList],
     );
     const lowPotentialNumbersFreq = {};
     lowPotentialNumbers.map((r) => {
@@ -4843,6 +5101,7 @@ where
     Object.keys(lowPotentialUserDict).map((r) => {
       if (hardExcludeDict[r]) {
         hardExcludeUsers.push(lowPotentialUserDict[r]);
+      } else if (excludeNumbersDict[r]) {
         excludeUserList.push(lowPotentialUserDict[r]);
       } else {
         for (let j = 0; j < lowPotentialNumbersFreq[r]; j++) {
@@ -4854,10 +5113,10 @@ where
       user_id,
       user,
       createRandomLength,
-      excludeUserList,
-      excludeNumberList,
-      lowPotentialNumbers,
-      lowPotentialUsers,
+      hardExcludeUsers,
+      hardExcludeList,
+      [...lowPotentialNumbers, ...excludeNumberList],
+      [...lowPotentialUsers, ...excludeUserList],
       oppoGender,
     );
 
@@ -4869,6 +5128,60 @@ where
     });
 
     return funcResponse;
+  }
+
+  createRandomHandler(
+    lowPotentialUsers: number[],
+    friends: number[],
+    fromSchool: number[],
+    fromContactOnapp: number[],
+  ) {
+    let toReturn = [];
+    let newFriends = [];
+    let oldFriends = [];
+
+    const lowPotentialUsersDict = {};
+    lowPotentialUsers.map((r) => {
+      lowPotentialUsersDict[r] = 1;
+    });
+
+    let toFillSpaces = 4;
+
+    friends.map((r) => {
+      if (!lowPotentialUsersDict[r]) {
+        newFriends.push(r);
+      } else {
+        oldFriends.push(r);
+      }
+    });
+
+    if (newFriends.length) {
+      toFillSpaces -= newFriends.length;
+      toReturn.push(...newFriends);
+    }
+    const toPushOtherFriends = oldFriends.slice(
+      0,
+      Math.max(0, Math.max(0, 2 - newFriends.length)),
+    );
+
+    if (toPushOtherFriends.length) {
+      toFillSpaces = 2;
+      toReturn.push(...toPushOtherFriends);
+    }
+
+    if (fromSchool.length) {
+      toReturn.push(...fromSchool.slice(0, toFillSpaces));
+    }
+
+    if (fromContactOnapp.length) {
+      const remaningSpace = Math.floor(toFillSpaces * 0.5);
+      if (remaningSpace > 0) {
+        toReturn = toReturn.slice(0, -remaningSpace);
+        toReturn.push(...fromContactOnapp.slice(0, remaningSpace));
+      }
+    }
+
+    return toReturn.slice(0, 4);
   }
 
   private async CreateRandom(
@@ -4898,40 +5211,23 @@ where
       gendersKeysDesc,
     );
 
-    randomFriends.map((r) => {
-      user_ids.push(r);
-      total_len -= 1;
-    });
+    // school nearest grades
+    const esResult =
+      await this.searchService.getSchoolUsersWithNearestNeighbours(
+        user.curr_pol.institution.id,
+        user.curr_pol.grade_status,
+        user.curr_pol.grade_status.includes('grade')
+          ? InstitutionTypeEnum.school
+          : InstitutionTypeEnum.college,
+        8,
+        exclude_user_ids,
+        lowPotentialUsers,
+        gendersKeysDesc,
+      );
 
-    // console.log({ randomFriends: randomFriends });
-
-    if (total_len) {
-      //TODO: +2 grade if no contacts then +4
-      //  same school upto distance
-      // low potential user only with probability when exhausted
-      const esResult =
-        await this.searchService.getSchoolUsersWithNearestNeighbours(
-          user.curr_pol.institution.id,
-          user.curr_pol.grade_status,
-          user.curr_pol.grade_status.includes('grade')
-            ? InstitutionTypeEnum.school
-            : InstitutionTypeEnum.college,
-          8,
-          exclude_user_ids,
-          lowPotentialUsers,
-          gendersKeysDesc,
-        );
-
-      esResult.map((r) => {
-        user_ids.push(r);
-        total_len -= 1;
-      });
-
-      // console.log({ schoolNeighbours: esResult });
-    }
-
-    if (total_len) {
-      const esResult = await this.searchService.getDistanceBasedTopContacts(
+    // contact on app
+    const esResultContactOnApp =
+      await this.searchService.getDistanceBasedTopContacts(
         user,
         8,
         exclude_number_ids,
@@ -4941,15 +5237,12 @@ where
         gendersKeysDesc,
       );
 
-      esResult.map((r) => {
-        user_ids.push(r.on_app_id);
-        total_len -= 1;
-      });
-
-      // console.log({ topContactsOnApp: esResult });
-    }
-
-    user_ids = user_ids.slice(0, 4);
+    user_ids = this.createRandomHandler(
+      lowPotentialUsers,
+      randomFriends,
+      esResult,
+      esResultContactOnApp,
+    );
 
     const numberIdsDict = await this.searchService.getNumberIdsBasedOnUserIds(
       user_ids,
@@ -4965,7 +5258,7 @@ where
 
     numbers_ids = localNumbers;
 
-    if (total_len) {
+    if (total_len > 0) {
       const esResult = await this.searchService.getDistanceBasedTopContacts(
         user,
         8,
@@ -4977,8 +5270,6 @@ where
         numbers_ids.push(r.number_id);
         total_len -= 1;
       });
-
-      // console.log({ topContacts: esResult });
     }
 
     numbers_ids = numbers_ids.slice(0, 4);

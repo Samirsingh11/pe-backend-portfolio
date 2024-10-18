@@ -316,6 +316,9 @@ export class User {
   last_went_to_send_directly_yap_time: Date;
 
   @Column({ nullable: true, default: null })
+  total_from_our_id_yap_sent: number;
+
+  @Column({ nullable: true, default: null })
   curr_session_activity_skip_count: number;
 
   @Column({ nullable: true, default: null })
