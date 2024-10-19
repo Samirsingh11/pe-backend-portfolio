@@ -392,8 +392,8 @@ export class UserService {
     }
 
     if (
-      self_user.phone_number.number[0] == '1' &&
-      self_user.phone_number.number[0] != '3'
+      self_user?.phone_number?.number?.[0] == '1' &&
+      self_user?.phone_number?.number?.[0] != '3'
     ) {
       self_user['user_flows'] = 0;
     }
