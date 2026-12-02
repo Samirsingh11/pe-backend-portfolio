@@ -74,7 +74,7 @@ export class TransactionsService {
     private readonly cacheHelperService: CacheHelperService,
   ) {
     iap.config({
-      applePassword: '',
+      applePassword: configService.getValue('APPLE_IAP_SHARED_SECRET'),
       test: true,
     });
     iap.setup();

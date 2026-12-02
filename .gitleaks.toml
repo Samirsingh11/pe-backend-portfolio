@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "portfolio-branch-sdk-key"
+description = "Live or test Branch integration key"
+regex = '''key_(?:live|test)_[A-Za-z0-9]{12,}'''
+
+[[rules]]
+id = "portfolio-apple-shared-secret"
+description = "Hardcoded Apple receipt shared secret"
+regex = '''applePassword\s*:\s*["'][^"'\r\n]{16,}["']'''

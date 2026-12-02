@@ -264,10 +264,8 @@ class App {
   async pickedEvent() {
     const admin = require('firebase-admin');
 
-    var serviceAccount = require('./not_to_ignore/fire.json');
-
     admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
+      credential: admin.credential.applicationDefault(),
     });
     const normalNotificationRateLimit = 60 * 1000;
     const goldenHourRateLimit = 30 * 1000;

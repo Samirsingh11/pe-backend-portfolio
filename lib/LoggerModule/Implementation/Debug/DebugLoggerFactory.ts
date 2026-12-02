@@ -45,7 +45,7 @@ export class DebugLoggerFactory implements LoggerFactory, OnModuleDestroy {
       ({ level, message, timestamp, ms, ...metadata }) => {
         let parsedMessage;
         try {
-          parsedMessage = JSON.parse(message);
+          parsedMessage = JSON.parse(String(message));
         } catch (error) {
           parsedMessage = { message };
         }

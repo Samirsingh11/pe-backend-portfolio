@@ -21,11 +21,12 @@ import { redDotHeadersHandler } from './utils/red_dot_headers_handler';
 import { InjectRepository } from '@nestjs/typeorm';
 import { KeyVault } from './utils/key_vault/entities/key_vault.entity';
 import { Repository } from 'typeorm';
+import { configService } from './utils/config_service.util';
 
 export const defaultConstants = {
-  lateInitInstaAppId: '',
+  lateInitInstaAppId: configService.getValue('INSTAGRAM_APP_ID', false) || '',
   settingsScreenShareText: 'share the app',
-  mixPannelToken: '',
+  mixPannelToken: configService.getValue('MIXPANEL_TOKEN', false) || '',
   MilisInboxLoadTime: 500,
   inviteImgBaseUrl: 'http://portfolio.example.invalid/',
   showCanDonate: false,
@@ -108,7 +109,7 @@ export class AppController {
 
       if (data?.number?.[0] != '1' || data.id == null) {
         overrideConstants['mixPannelToken'] =
-          '';
+          configService.getValue('MIXPANEL_TOKEN', false) || '';
       }
     }
 

@@ -1,7 +1,7 @@
 {
   "name": "pe-backend-main",
   "version": "0.0.1",
-  "description": "",
+  "description": "Historical Yap social application backend \u2014 portfolio display only",
   "author": "yap",
   "private": true,
   "license": "UNLICENSED",
@@ -9,7 +9,7 @@
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
-    "start:dev": "cross-env ENV=prod nest start --watch",
+    "start:dev": "cross-env ENV=dev nest start --watch",
     "start:debug": "cross-env ENV=dev nest start --debug --watch",
     "start:prod": "cross-env ENV=prod node dist/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",

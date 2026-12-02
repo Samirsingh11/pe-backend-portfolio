@@ -12,6 +12,7 @@ import {
   TransactionHistoryRequest,
 } from '@apple/app-store-server-library';
 import { jwtDecode } from 'jwt-decode';
+import { configService } from './config_service.util';
 const fs = require('fs');
 const axios = require('axios');
 const path = require('path');
@@ -59,13 +60,16 @@ let appleRootCAs: Buffer[] = [];
 
 appleRootCAs = loadRootCAs();
 
-const issuerId = '';
-const keyId = '';
-const bundleId = 'portfolio.example.invalid';
-const filePath = './SubscriptionKey_.p8';
+const issuerId = configService.getValue('APPLE_IAP_ISSUER_ID');
+const keyId = configService.getValue('APPLE_IAP_KEY_ID');
+const bundleId = configService.getValue('APPLE_IAP_BUNDLE_ID');
+const filePath = configService.getValue('APPLE_IAP_PRIVATE_KEY_PATH');
 const encodedKey = fs.readFileSync(filePath, 'utf8');
-const environment = Environment.PRODUCTION;
-const appAppleId = 0;
+const environment =
+  configService.getValue('APPLE_IAP_ENVIRONMENT', false) === 'production'
+    ? Environment.PRODUCTION
+    : Environment.SANDBOX;
+const appAppleId = Number(configService.getValue('APPLE_IAP_APP_ID'));
 const enableOnlineChecks = true;
 
 const appleClient = new AppStoreServerAPIClient(
